@@ -14,7 +14,7 @@
       "show": "FaceFollowShow",
       "transition": {
         "type": "duration",
-        "seconds": 60
+        "seconds": 240
       }
     },
     {

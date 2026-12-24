@@ -85,7 +85,6 @@ class FaceFollowShow(Show):
         )
 
     async def start(self) -> None:
-        await adjust_height(self.drone, target_height=120, max_speed=60)
         if self._analyzer is None:
             self._analyzer = FaceTrackingAnalyzer()
         self.media.set_enabled(True)
@@ -97,12 +96,15 @@ class FaceFollowShow(Show):
         try:
             await self.media.enable_camera()
             self.media.show_camera()
+            self.media.set_window(monitor = 0)
+            self.media.set_fullscreen(True)
         except BaseException:
             self.media.set_camera_frame_processor(None)
             if self.media.is_camera_enabled():
                 await self.media.disable_camera()
             self._send_stop()
             raise
+        await adjust_height(self.drone, target_height=120, max_speed=60)
         self._running = True
 
     async def run(self) -> None:
