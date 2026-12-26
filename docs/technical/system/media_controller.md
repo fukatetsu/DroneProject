@@ -1,493 +1,319 @@
 # MediaController
 
-## 概要
+## 目的
 
-MediaController は Show が利用する演出制御コンポーネントである。
+`MediaController` は、Showが使用する映像・音声出力を管理するコンポーネントです。
 
-MediaController は以下のメディアを統一的に管理する。
+Showは演出のタイミングと表示内容を決め、`MediaController`は次の処理を担当します。
 
-- ドローンカメラ
-- 静止画
-- 動画
-- BGM
-- 効果音(SE)
+- Telloカメラ映像の取得と表示
+- 静止画像の表示
+- 動画フレームの再生と表示
+- BGM・SEの再生
+- モニタごとのウィンドウ管理
+- 全画面表示
+- 表示終了・停止処理
 
-Show は MediaController を利用して演出を行い、映像ライブラリや音声ライブラリを直接利用しない。
+`ScenarioRunner`は`MediaController`を直接操作しません。現在実行中のShowが、自分の`MediaController`を通して映像演出を管理します。
 
----
+## 現行実装
 
-# 設計目的
+現行コードの主要実装は [`src/output/media_controller.py`](../../../src/output/media_controller.py) です。
 
-Show は演出内容のみを記述できることを目的とする。
+現在の`MediaController`は、1インスタンスにつき1つの表示状態を管理します。
 
-例
+- `_display_mode`: `Camera`、`Image`、`Video`、`Black`
+- `_image_frame`: 現在の静止画像
+- `_video_frame`: 現在の動画フレーム
+- `_video_task`: 動画再生タスク
+- `_camera_viewer`: カメラ映像の取得元
+- `_window_title`: OpenCVウィンドウ名
+- `_window_created`: ウィンドウ生成状態
+
+したがって、現在のコードは複数モニタへ同時に独立したコンテンツを表示する機能をまだ持ちません。以下の4モニタ仕様は拡張後の設計です。
+
+## Showとの関係
+
+[`Show`](../../../src/shows/base/show.py) はコンストラクタで`MediaController`を生成します。
 
 ```python
-await self.media.enable_camera()
-
-self.media.show_image("title.png")
-
-self.media.play_video("opening.mp4")
-
-self.media.play_bgm("opening.mp3", loop=True)
-
-self.media.play_se("flap.wav")
-
-self.media.show_camera()
+self.media = MediaController(
+    drone,
+    enabled=enable_output,
+)
 ```
 
-MediaController が
+表示内容と切り替えタイミングはShowが管理します。
 
-- CameraViewer
-- OpenCV
-- pygame
-- VLC
-- ffmpeg
+```python
+async def start(self):
+    await self.media.enable_camera()
 
-などの実装を隠蔽する。
+async def run(self):
+    self.media.play_video(
+        "opening.mp4",
+        display_id=0,
+    )
 
----
+    self.media.show_camera(
+        display_id=1,
+    )
 
-# 責務
+async def stop(self):
+    await self.media.shutdown()
+```
 
-MediaController は以下を担当する。
+ScenarioはShowの順序と遷移条件を管理し、モニタの具体的な映像演出はShowに持たせます。
 
-- ドローンカメラ管理
-- ドローン映像表示
-- 静止画表示
-- 動画再生
-- BGM再生
-- SE再生
-- 表示モード切替
-- ウィンドウ管理
-- 音量管理
-- メディア終了通知
+## 4モニタ出力の設計
 
----
-
-# 非責務
-
-以下は担当しない。
-
-- ドローン制御
-- Scenario制御
-- Show制御
-- 画像認識
-- 映像解析
-- 録画
-- 動画編集
-
----
-
-# 利用者
-
-MediaController を利用するのは
+`MediaController`は1つのShowから1つ生成し、その内部で複数の表示先を管理します。
 
 ```text
 Show
+└── MediaController
+    ├── DisplayOutput(0)
+    ├── DisplayOutput(1)
+    ├── DisplayOutput(2)
+    └── DisplayOutput(3)
 ```
 
-のみとする。
+モニタの指定は番号で行います。`display_id`が表示先の番号であり、`screeninfo.get_monitors()`の配列番号に対応します。`display_id`は表示内容の名前ではありません。表示する内容は`show_image()`、`play_video()`、`show_camera()`などのメソッドで別に指定します。
 
-ScenarioRunner は MediaController を直接利用しない。
+```python
+self.media.configure_display(
+    display_id=0,
+    fullscreen=True,
+    fit_mode="contain",
+)
+```
 
-DroneController も MediaController を利用しない。
+### モニタ台数
 
----
+接続されているモニタだけで動作できるようにします。
 
-# システム構成
+- 4台接続時: 4出力を使用する
+- 3台接続時: 3出力を使用する
+- 1台接続時: 1出力を使用する
+- 指定した番号が存在しない場合: その出力を無効化し、警告を記録する
+
+本番演出で特定モニタが必須の場合は、Show側で存在確認を行い、必要に応じて明示的にエラー終了させます。
+
+### `DisplayOutput`の状態
+
+表示先ごとに、少なくとも次の状態を持ちます。
 
 ```text
-ScenarioRunner
-        │
-        ▼
-      Show
-      │
-      ├──────── DroneController
-      │
-      └──────── MediaController
-                     │
-                     ├── CameraViewer
-                     ├── Image Renderer
-                     ├── Video Player
-                     ├── Audio Player
-                     └── Window Manager
+display_id
+monitor_index
+window_title
+fullscreen
+fit_mode
+display_mode
+image_frame
+video_capture
+video_task
+video_frame
+camera_frame_processor
 ```
 
----
+あるモニタの動画を停止しても、他のモニタの動画・画像・カメラ表示には影響させません。
 
-# CameraViewerとの関係
+## 推奨API
 
-CameraViewer は既存実装を利用する。
+既存APIとの互換性を保つため、`display_id`の既定値は`0`とします。既存のShowは引き続き1画面用APIを使用でき、新しいShowだけ複数画面APIを利用できます。
 
-CameraViewer の責務は
+### 表示先設定
 
-- streamon
-- streamoff
-- フレーム取得
-- 最新フレーム保持
+```python
+self.media.configure_display(
+    display_id=0,
+    fullscreen=True,
+    fit_mode="contain",
+)
+```
 
-のみとする。
+引数:
 
-MediaController は
+- `display_id`: モニタ番号。`screeninfo.get_monitors()`の配列番号
+- `fullscreen`: 全画面表示するか
+- `fit_mode`: `contain`または`cover`
 
-- CameraViewer の生成
-- CameraViewer の破棄
-- CameraViewer の起動停止
-- 表示切替
+### 静止画像
 
-を担当する。
+```python
+self.media.show_image(
+    "title.png",
+    display_id=2,
+)
+```
 
----
+画像は表示先ごとに保持します。画像ファイルは現在と同様、`assets/images/`を基準に解決します。
 
-# カメラ管理
+### 動画
 
-MediaController はカメラの有効・無効を管理する。
+```python
+self.media.play_video(
+    "left.mp4",
+    display_id=0,
+    on_finished=self.video_finished,
+)
 
-状態は
+self.media.play_video(
+    "right.mp4",
+    display_id=1,
+)
+```
+
+動画は表示先ごとに独立した再生状態を持ちます。
+
+- 異なる動画を同時に再生できる
+- 同じ動画を複数モニタで再生できる
+- 1つの動画だけを停止できる
+- 終了コールバックは表示先単位で実行する
+- 動画終了時は、その表示先を黒画面にする
+
+動画音声は再生しません。現在の実装もOpenCVで映像フレームだけを読み込んでおり、動画音声を扱っていません。
+
+### Telloカメラ映像
+
+```python
+await self.media.enable_camera()
+
+self.media.show_camera(
+    display_id=3,
+)
+```
+
+Telloからの映像取得は1系統だけにします。複数の表示先は、`DroneController`が保持する同じ最新フレームを共有します。
 
 ```text
-Disabled
-
-Enabled
+Tello
+  ↓ 1つの映像ストリーム
+TelloController._latest_frame
+  ├─ monitor0
+  ├─ monitor1
+  ├─ monitor2
+  └─ monitor3
 ```
 
-の2状態とする。
+4モニタのために`streamon()`やフレーム取得タスクを4つ起動してはいけません。
 
----
+### モニタ別オーバレイ
 
-## enable_camera()
+カメラ映像は、表示先ごとにフレームプロセッサを設定できるようにします。
+
+```python
+self.media.show_camera(
+    display_id=0,
+    processor=self._annotate_tracking_frame,
+)
+
+self.media.show_camera(
+    display_id=1,
+)
+```
+
+これにより、次のような演出が可能になります。
+
+- モニタ0だけ顔検出枠を表示する
+- 別モニタには加工していないTello映像を表示する
+- 特定モニタだけタイトルやテキストを重ねる
+- モニタごとにクロップや色補正を変更する
+
+ここで、`display_id=0`はモニタ番号を指定し、`processor=self._annotate_tracking_frame`が表示内容へのオーバレイ処理を指定します。表示先と表示内容は別の引数・別の責務です。
+
+顔追跡の解析用フレームと表示用フレームは、原則として同じTello最新フレームを利用します。解析用に別のTello映像取得ループを作りません。
+
+## アスペクト比
+
+各表示先には、`contain`または`cover`を指定できます。
+
+### `contain`
+
+映像全体を表示し、余った領域を黒で埋めます。映像の欠落や歪みを避けたい場合に使用します。
+
+### `cover`
+
+表示領域全体を埋め、余分な部分をクロップします。モニタを映像で完全に埋めたい場合に使用します。
+
+### 変換処理
+
+```text
+入力フレーム
+  → 色形式変換
+  → contain / cover の比率計算
+  → リサイズまたはクロップ
+  → 対象モニタの表示領域へ描画
+```
+
+`stretch`はサポートしません。人物やドローンが変形して見えることを防ぐためです。
+
+推奨値:
+
+- Telloカメラ: `contain`
+- 人物・ドローン映像: `contain`または`cover`
+- 背景動画: `cover`
+- タイトル画像: `contain`
+
+## ウィンドウ管理
+
+4モニタ化後は、表示先ごとに異なるOpenCVウィンドウを作成します。
+
+```text
+Drone Media Output - monitor0
+Drone Media Output - monitor1
+Drone Media Output - monitor2
+Drone Media Output - monitor3
+```
+
+各ウィンドウについて次を個別に設定します。
+
+- モニタ番号
+- モニタの位置
+- モニタの幅と高さ
+- 全画面状態
+- 表示内容
+
+OpenCVのGUIイベント処理が競合しないよう、4ウィンドウの更新は1つの描画ループで行います。各ウィンドウを別スレッドから操作しません。
+
+## カメラのライフサイクル
+
+### `enable_camera()`
+
+カメラを利用するShowの`start()`で呼び出します。
 
 ```python
 await self.media.enable_camera()
 ```
 
-以下を実行する。
+内部では、必要に応じて`CameraViewer`を生成し、`DroneController`の共有映像ストリームを取得します。
 
-- streamon
-- CameraViewer生成（未生成の場合）
-- CameraViewer開始
+### `disable_camera()`
 
-既に Enabled の場合は何もしない。
-
----
-
-## disable_camera()
+Showの終了時に呼び出します。
 
 ```python
 await self.media.disable_camera()
 ```
 
-以下を実行する。
+カメラ表示を停止し、表示先の未指定状態を黒画面に戻します。ただし、他の表示先がカメラ映像を使用中の場合は、共有ストリームを停止してはいけません。
 
-- streamoff
-- CameraViewer停止
+### `shutdown()`
 
-現在 Camera 表示中であれば Black 表示へ切り替える。
+Showの終了処理や例外処理で呼び出し、次をすべて停止します。
 
----
+- 表示先ごとの動画再生タスク
+- カメラ表示
+- レンダリングループ
+- OpenCVウィンドウ
+- 表示先ごとの保持フレーム
 
-# Showとカメラの関係
+## 音声
 
-カメラを利用するかどうかは Show が決定する。
+動画音声は使用しません。動画再生と音声再生は別の機能として扱います。
 
-ScenarioRunner はカメラ制御を行わない。
-
----
-
-## start()
-
-カメラを利用する Show は start() 内で enable_camera() を呼ぶ。
-
-```python
-async def start(self):
-
-    await self.media.enable_camera()
-```
-
-カメラを使用しない Show は呼ばなくてよい。
-
----
-
-## stop()
-
-カメラを有効化した Show は stop() 内で disable_camera() を呼ぶ。
-
-```python
-async def stop(self):
-
-    await self.media.disable_camera()
-```
-
-これにより
-
-- 通信量削減
-- CPU負荷削減
-- バッテリー節約
-
-を実現する。
-
----
-
-# 表示モード
-
-MediaController は以下の表示モードを持つ。
-
-```text
-Camera
-
-Image
-
-Video
-
-Black
-```
-
-ウィンドウは共通とし、描画内容のみ切り替える。
-
----
-
-# アセット管理
-
-プロジェクトルートに以下のディレクトリを配置する。
-
-```text
-assets/
-
-    images/
-
-    videos/
-
-    audio/
-        bgm/
-        se/
-```
-
-Show は assets ディレクトリを意識しない。
-
----
-
-# パス指定
-
-画像
-
-```python
-self.media.show_image("title.png")
-
-self.media.show_image("tutorial/page1.png")
-```
-
-↓
-
-```text
-assets/images/title.png
-
-assets/images/tutorial/page1.png
-```
-
-動画
-
-```python
-self.media.play_video("opening.mp4")
-```
-
-↓
-
-```text
-assets/videos/opening.mp4
-```
-
-BGM
-
-```python
-self.media.play_bgm("opening.mp3")
-```
-
-↓
-
-```text
-assets/audio/bgm/opening.mp3
-```
-
-SE
-
-```python
-self.media.play_se("flap.wav")
-```
-
-↓
-
-```text
-assets/audio/se/flap.wav
-```
-
----
-
-# インターフェース
-
-```python
-class MediaController:
-
-    # Camera
-
-    async def enable_camera()
-
-    async def disable_camera()
-
-    def is_camera_enabled()
-
-    def show_camera()
-
-    # Image
-
-    def show_image(path)
-
-    def show_black()
-
-    # Video
-
-    def play_video(
-        path,
-        on_finished=None,
-    )
-
-    def stop_video()
-
-    def is_playing_video()
-
-    # Audio
-
-    def play_bgm(
-        path,
-        loop=False,
-        on_finished=None,
-    )
-
-    def stop_bgm()
-
-    def play_se(
-        path,
-        on_finished=None,
-    )
-
-    def stop_all_audio()
-
-    # Volume
-
-    def set_master_volume(volume)
-
-    def set_bgm_volume(volume)
-
-    def set_se_volume(volume)
-
-    # Window
-
-    def set_window(
-        monitor,
-        x,
-        y,
-        width,
-        height,
-    )
-
-    def set_fullscreen(enabled)
-```
-
----
-
-# Camera
-
-## show_camera()
-
-```python
-self.media.show_camera()
-```
-
-表示モードを Camera に変更する。
-
-Camera が Disabled の場合は
-
-- Black表示
-- Warningログ出力
-
-を行う。
-
-例外は送出しない。
-
----
-
-# Image
-
-## show_image()
-
-```python
-self.media.show_image("title.png")
-```
-
-画像表示へ切り替える。
-
-呼び出し後すぐ復帰する。
-
----
-
-## show_black()
-
-```python
-self.media.show_black()
-```
-
-黒画面表示へ切り替える。
-
----
-
-# Video
-
-## play_video()
-
-```python
-self.media.play_video(
-    "intro.mp4",
-    on_finished=self.video_finished,
-)
-```
-
-動画再生を開始する。
-
-- 非同期再生
-- 即座に復帰
-- バックグラウンド再生
-
-動画に音声が含まれている場合は音声も同時再生する。
-
----
-
-## stop_video()
-
-動画再生を停止する。
-
----
-
-## is_playing_video()
-
-動画再生状態を返す。
-
----
-
-# Audio
-
-MediaController は
-
-- BGM
-- SE
-- 動画音声
-
-を管理する。
-
----
-
-## BGM
-
-長時間再生する音源。
+### BGM
 
 ```python
 self.media.play_bgm(
@@ -496,204 +322,92 @@ self.media.play_bgm(
 )
 ```
 
-停止
-
-```python
-self.media.stop_bgm()
-```
-
----
-
-## SE
-
-短時間の効果音。
+### SE
 
 ```python
 self.media.play_se("flap.wav")
 ```
 
-SE は複数同時再生可能とする。
+BGM・SEは既存の`pygame`実装を利用します。動画再生処理から音声トラックを取り出したり、動画ごとに音声を再生したりしません。
 
----
-
-# 音量
-
-MediaController は
-
-```python
-set_master_volume(volume)
-
-set_bgm_volume(volume)
-
-set_se_volume(volume)
-```
-
-を提供する。
-
-volume は
-
-```text
-0〜100
-```
-
-とする。
-
-Master Volume は
-
-- BGM
-- SE
-- 動画音声
-
-すべてに適用される。
-
----
-
-# メディア終了通知
-
-動画
-
-```python
-self.media.play_video(
-    "intro.mp4",
-    on_finished=self.video_finished,
-)
-```
-
-BGM
-
-```python
-self.media.play_bgm(
-    "ending.mp3",
-    loop=False,
-    on_finished=self.finish_show,
-)
-```
-
-SE
-
-```python
-self.media.play_se(
-    "success.wav",
-    on_finished=self.next_scene,
-)
-```
-
-同期関数・非同期関数の双方に対応する。
-
----
-
-# Window
-
-MediaController が管理するウィンドウは1つとする。
-
-表示内容のみ切り替える。
-
----
-
-## set_window()
-
-```python
-self.media.set_window(
-    monitor=1,
-    x=0,
-    y=0,
-    width=1280,
-    height=720,
-)
-```
-
-変更可能項目
-
-- モニタ番号
-- x座標
-- y座標
-- 幅
-- 高さ
-
-モニタ変更時は指定モニタへウィンドウを移動する。
-
----
-
-## set_fullscreen()
-
-全画面表示を切り替える。
-
----
-
-# Showでの利用例
+## Showの実装例
 
 ```python
 async def start(self):
-
     await self.media.enable_camera()
 
-    self.media.set_window(
-        monitor=1,
-        x=0,
-        y=0,
-        width=1280,
-        height=720,
+    self.media.configure_display(
+        display_id=0,
+        fullscreen=True,
+        fit_mode="contain",
     )
-
-    self.media.play_bgm(
-        "opening.mp3",
-        loop=True,
+    self.media.configure_display(
+        display_id=1,
+        fullscreen=True,
+        fit_mode="cover",
     )
-
 
 async def run(self):
-
-    self.media.show_image("title.png")
-
-    await asyncio.sleep(2)
-
     self.media.play_video(
-        "intro.mp4",
-        on_finished=self.video_finished,
+        "left.mp4",
+        display_id=0,
+    )
+    self.media.show_camera(
+        display_id=1,
+        processor=self._annotate_frame,
     )
 
     await self.drone.takeoff()
 
-    self.media.show_camera()
-
-    self.media.play_se("flap.wav")
-
-
 async def stop(self):
-
-    await self.media.disable_camera()
-
-    self.media.stop_bgm()
+    await self.media.shutdown()
 ```
 
----
+Showはドローン操作と映像演出のタイミングを同じライフサイクル内で管理できます。
 
-# 実装方針
+## 非責務
 
-- CameraViewer は既存実装を利用する。
-- MediaController は CameraViewer のラッパーとして実装する。
-- 描画処理はバックグラウンドタスクで実行する。
-- 動画再生もバックグラウンドタスクで行う。
-- 音声再生は表示モードとは独立して動作する。
-- CameraViewer は `enable_camera()` が呼ばれている間のみ動作する。
-- カメラの有効・無効は各 Show が `start()` と `stop()` の中で管理する。
-- MediaController はメディアの状態管理のみを担当し、Scenario の進行制御は行わない。
+`MediaController`は次を担当しません。
 
----
+- ドローンの飛行判断
+- 離陸・着陸の演出判断
+- Scenarioの遷移
+- 顔や物体の解析そのもの
+- 動画編集
+- 録画
 
-# 将来的な拡張
+画像解析はAnalyzerまたはShow側で行い、`MediaController`には表示用のフレームプロセッサとして渡します。
 
-以下の機能を追加できる設計とする。
+## エラー処理
 
-- 映像フェードイン・フェードアウト
-- BGMフェードイン・フェードアウト
-- BGMクロスフェード
-- オーバーレイ画像表示
-- テキスト表示
-- GIFアニメーション表示
-- スライドショー
-- プレイリスト再生
-- 複数画面出力
-- プロジェクタ出力
-- 録画機能
-```
+- 存在しない動画・画像は対象表示先を黒画面にする
+- 存在しないモニタ番号は対象表示先を無効化し、警告を出す
+- 1つの動画の読み込み失敗で他の表示先を停止しない
+- カメラフレームが取得できない場合は、その表示先を黒画面または最後の有効フレームにする
+- `shutdown()`は、途中でエラーが発生しても可能な限り全出力を解放する
+
+## テスト方針
+
+既存の [`tests/test_media_controller.py`](../../../tests/test_media_controller.py) を拡張し、次を確認します。
+
+1. モニタ番号を表示先へ割り当てられる
+2. 4台未満のモニタでも接続済みの表示先だけで動作する
+3. 表示先ごとに異なるウィンドウタイトルを持つ
+4. 4つの異なる動画を同時再生できる
+5. 1つの動画を停止しても他の表示先が継続する
+6. 画像・動画・カメラを表示先ごとに指定できる
+7. Telloの映像ストリームが重複起動されない
+8. 同じカメラフレームを複数表示先で共有できる
+9. モニタごとに`contain`または`cover`を適用できる
+10. 特定モニタだけにオーバレイを適用できる
+11. 動画音声が再生されない
+12. すべての動画タスクとウィンドウを`shutdown()`で解放できる
+
+## 実装時の注意
+
+- 既存の`show_image()`、`play_video()`、`show_camera()`は`display_id=0`を既定値とする互換APIとして残す
+- Telloの映像取得は1系統に保ち、表示だけを複数化する
+- 動画再生状態は表示先ごとに分離する
+- OpenCVの`waitKey()`とウィンドウ更新は1つの描画ループに集約する
+- モニタ番号はOSの認識順で変化し得るため、Show側で論理名との対応を明示する
+- 実機飛行中の表示停止とドローン停止を混同しない。映像停止は飛行停止を意味しない
