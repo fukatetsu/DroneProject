@@ -65,7 +65,7 @@ PC Camera
 ## カメラ無効
 
 ```bash
-python src/main.py
+python -m src.main
 ```
 
 CameraViewer は生成しない。
@@ -75,7 +75,7 @@ CameraViewer は生成しない。
 ## カメラ有効
 
 ```bash
-python src/main.py --camera
+python -m src.main --camera
 ```
 
 CameraViewer を生成する。
@@ -85,7 +85,7 @@ CameraViewer を生成する。
 ## Mockモード
 
 ```bash
-python src/main.py --mock --camera
+python -m src.main --mock --camera
 ```
 
 MockDroneController が生成される。

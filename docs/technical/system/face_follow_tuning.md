@@ -7,7 +7,7 @@
 - 顔を画面内のどこに合わせるか: [`FaceFollowShow`の`horizontal_target_ratio`と`vertical_target_ratio`](../../../src/shows/interaction/face_follow_show.py)
 - 顔のずれに対する旋回・上下の反応の強さ: 同ファイルの`yaw_gain`と`gain`
 - 小さなずれを無視する範囲: 同ファイルの`deadband`
-- RC指令の最大値: `FaceFollowShow`の`max_speed`。実機起動時は[`main.py`](../../../src/main.py)の`face_follow_max_speed=40 if args.real else None`が実機用の値を上書きします。
+- RC指令の最大値: `FaceFollowShow`の`max_speed`。実機起動時は[`main.py`](../../../src/main.py)の`face_follow_max_speed=100 if args.real else None`が実機用の値を上書きします。
 
 CLI実行時、目標比率・ゲイン・デッドバンドは[`face_follow_show.py`](../../../src/shows/interaction/face_follow_show.py)の`__init__`既定値を変更します。`FaceFollowShow(...)`を直接生成する箇所ではキーワード引数で上書きできます。起動時にまとめて調整する設定ファイルは現状ありません。
 
@@ -40,7 +40,7 @@ CLI実行時、目標比率・ゲイン・デッドバンドは[`face_follow_sho
 
 ## 実機モードのRC上限
 
-`FaceFollowShow.max_speed`の既定値は50ですが、`--real`で起動すると[`main.py`](../../../src/main.py)が`face_follow_max_speed=40`を渡し、実機向け上限を40にします。実機上限を調整する場合は、`main.py`の`face_follow_max_speed=40 if args.real else None`にある`40`を変更します。Mockではこの上書きは行わず、Showの既定値が使われます。
+`FaceFollowShow.max_speed`の既定値は50ですが、`--real`で起動すると[`main.py`](../../../src/main.py)が`face_follow_max_speed=100`を渡し、実機向け上限を100にします。実機上限を調整する場合は、`main.py`の`face_follow_max_speed=100 if args.real else None`にある`100`を変更します。Mockではこの上書きは行わず、Showの既定値が使われます。
 
 `max_speed`はTelloへのRC指令値（軸ごとの-100〜100）の絶対値上限であり、実際の速度を物理単位で直接指定する値ではありません。上限を上げると応答が急になり、衝突や姿勢変化のリスクも増します。安全確認なしに実機の上限を上げないでください。
 
