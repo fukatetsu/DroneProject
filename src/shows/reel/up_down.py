@@ -29,9 +29,9 @@ class UpDown(Show):
         await arc_move(self.drone, yaw = 0, duration = 3, ud = -20, target_height = 60)
         await asyncio.sleep(1.0)
         self.media.set_bgm_volume(0)
-        self.media.play_bgm("FreeMoveFull.mp3")
         self.media.fade_bgm_volume(100, 1)
-        await asyncio.sleep(1.0)
+        self.media.play_bgm("Funk1.mp3")
+        await asyncio.sleep(3.0)
 
 
 

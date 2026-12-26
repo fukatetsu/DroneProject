@@ -29,7 +29,7 @@ class ParallelSlide(Show):
         await arc_move(self.drone, yaw = 0, duration = 3, ud = -20, target_height = 60)
         await asyncio.sleep(1.0)
         self.media.set_bgm_volume(0)
-        self.media.play_bgm("FreeMoveFull.mp3")
+        self.media.play_bgm("Funk2.mp3")
         self.media.fade_bgm_volume(100, 1)
         await asyncio.sleep(1.0)
 
@@ -48,7 +48,7 @@ class ParallelSlide(Show):
         await arc_move(self.drone, yaw = 73, duration = 3, ud = 90, lr = 40, target_height = 110)
 
         # 両者が右から左へと動く
-        await rc_control_for(self.drone, (0, 30, 0, 0), duration=5.0)
+        await rc_control_for(self.drone, (0, 30, 0, 0), duration=3.5)
         # await rc_control_for(self.drone, (0, 100, 0, 0), duration=2.0)
 
         # ドローンは半回転しながらやや下降する
@@ -65,7 +65,7 @@ class ParallelSlide(Show):
 
         # ドローンが右へと抜けていく
 
-        await rc_control_for(self.drone, (0, 80, 0, 0), duration=2.0)
+        await rc_control_for(self.drone, (0, 80, 0, 0), duration=3.0)
         self.media.fade_bgm_volume(0, 3.0)
         await asyncio.sleep(3.0)
 
