@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from src.output.camera_viewer import CameraViewer
-from src.output.media_controller import MediaController
+from src.output.media_controller import DisplayOutput, MediaController
 
 
 class FakeDrone:
@@ -179,3 +179,68 @@ def test_unavailable_display_is_disabled_without_affecting_connected_outputs(mon
     assert controller.configure_display(0, fullscreen=True, fit_mode="contain") is True
     assert controller.configure_display(1, fullscreen=True, fit_mode="cover") is False
     assert sorted(controller._outputs) == [0]
+
+
+def test_shutdown_does_not_destroy_legacy_window_name(monkeypatch):
+    fake_cv2 = FakeCv2()
+    monkeypatch.setattr("src.output.media_controller.cv2", fake_cv2)
+
+    controller = MediaController(FakeDrone())
+    # Simulate stale legacy state from the former one-window implementation.
+    controller._window_created = True
+
+    asyncio.run(controller.shutdown())
+
+    assert ("destroy", "Drone Media Output") not in fake_cv2.windows
+
+
+def test_video_completion_switches_display_to_black(monkeypatch):
+    class FakeCapture:
+        def __init__(self):
+            self.frames = [np.zeros((2, 2, 3), dtype=np.uint8)]
+
+        def isOpened(self):
+            return True
+
+        def get(self, property_id):
+            return 1000
+
+        def read(self):
+            if self.frames:
+                return True, self.frames.pop(0)
+            return False, None
+
+        def release(self):
+            pass
+
+    class VideoCv2(FakeCv2):
+        CAP_PROP_FPS = 1
+
+        def VideoCapture(self, path):
+            return FakeCapture()
+
+    fake_cv2 = VideoCv2()
+    monkeypatch.setattr("src.output.media_controller.cv2", fake_cv2)
+
+    controller = MediaController(FakeDrone())
+    output = DisplayOutput(
+        display_id=0,
+        monitor_index=0,
+        window_title="test",
+    )
+    controller._outputs[0] = output
+    finished = []
+
+    async def run_video():
+        await controller._video_loop(
+            output,
+            "test.mp4",
+            lambda: finished.append(True),
+        )
+        await controller.shutdown()
+
+    asyncio.run(run_video())
+
+    assert output.display_mode == "Black"
+    assert output.video_playing is False
+    assert finished == [True]

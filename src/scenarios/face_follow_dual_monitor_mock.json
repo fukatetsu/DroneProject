@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "FaceFollowDualMonitor",
+      "comment": "Mockで顔追従オーバーレイと元カメラ映像を2画面表示する",
+      "show": "FaceFollowDualMonitorShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}

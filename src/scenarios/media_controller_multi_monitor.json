@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "MediaControllerMultiMonitor",
+      "comment": "Mockでtest1とtest2を2画面同時再生するMediaControllerテスト",
+      "show": "MediaControllerMultiMonitorShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}

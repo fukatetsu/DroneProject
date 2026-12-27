@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "MediaControllerCameraVideo",
+      "comment": "Mockでカメラ映像とtest1動画を2画面同時再生しながら短い飛行を行う",
+      "show": "MediaControllerCameraVideoShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}

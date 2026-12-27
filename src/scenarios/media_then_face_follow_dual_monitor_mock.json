@@ -1,0 +1,16 @@
+{
+  "shows": [
+    {
+      "id": "MediaControllerMultiMonitor",
+      "comment": "2画面の動画再生後に顔追従のモニタ演出を実行する",
+      "show": "MediaControllerMultiMonitorShow",
+      "transition": { "type": "auto" }
+    },
+    {
+      "id": "FaceFollowDualMonitor",
+      "comment": "2画面を別々のタイミングでレンダーモード切替する",
+      "show": "FaceFollowDualMonitorShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}

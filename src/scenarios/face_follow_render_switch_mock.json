@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "FaceFollowRenderSwitch",
+      "comment": "2画面の顔追従レンダーモードを別々のタイミングで切り替える",
+      "show": "FaceFollowDualMonitorShow",
+      "transition": { "type": "duration", "seconds": 10.0 }
+    }
+  ]
+}

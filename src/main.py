@@ -21,6 +21,7 @@ import src.shows.someji
 import src.shows.ISCA
 import src.shows.reel
 import src.shows.interaction.face_follow_show
+import src.shows.interaction.face_follow_dual_monitor_show
 
 
 from src.shows.base.show import Show
@@ -30,6 +31,7 @@ from src.shows.someji.s_followpitch import FollowPitchShow_s
 from src.shows.someji.s_align_yaw import AlignYawShow_s
 from src.shows.someji.s_kids_demo import KidsDemo_s
 from src.shows.interaction.face_follow_show import FaceFollowShow
+from src.shows.interaction.face_follow_dual_monitor_show import FaceFollowDualMonitorShow
 
 from src.controllers.drone import DroneController, MockDroneController
 from src.controllers.keyboard import KeyboardController
@@ -83,10 +85,6 @@ def register_builtin_shows(
             cls.__name__,
             _factory,
         )
-
-
-
-
 def create_drone(
     use_mock: bool = False,
     require_real: bool = False,

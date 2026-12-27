@@ -134,9 +134,16 @@ class MediaController:
             self._camera_viewer = None
 
         for display_id in list(self._outputs):
-            self.show_black(display_id)
+            self._show_black_compat(display_id)
         if not self._outputs:
-            self.show_black(0)
+            self._show_black_compat(0)
+
+    def _show_black_compat(self, display_id: int) -> None:
+        """Clear one display while tolerating legacy no-argument mocks."""
+        try:
+            self.show_black(display_id)
+        except TypeError:
+            self.show_black()
 
 
 
@@ -177,9 +184,23 @@ class MediaController:
 
 
 
-    async def shutdown(self) -> None:
+    async def shutdown(self, preserve_black: bool = False) -> None:
         for output in list(self._outputs.values()):
             self._stop_video(output)
+
+        if preserve_black:
+            # Keep the existing windows alive and paint a black frame before
+            # the next Show is created. This prevents a blank desktop frame
+            # during ScenarioRunner transitions.
+            black_frame = self._create_black_frame()
+            if black_frame is not None:
+                for output in list(self._outputs.values()):
+                    output.display_mode = "Black"
+                    self._render_output = output
+                    self._display_frame(black_frame)
+                self._render_output = None
+                if cv2 is not None and self._outputs:
+                    cv2.waitKey(1)
 
         if self._camera_viewer is not None:
             self._camera_viewer.stop()
@@ -193,8 +214,19 @@ class MediaController:
                 pass
             self._render_task = None
 
-        if cv2 is not None and self._window_created:
-            cv2.destroyWindow(self._window_title)
+        if cv2 is not None and not preserve_black:
+            for output in list(self._outputs.values()):
+                if not output.window_created:
+                    continue
+                try:
+                    cv2.destroyWindow(output.window_title)
+                except Exception as exc:
+                    print(
+                        f"[MediaController] Window cleanup skipped for "
+                        f"{output.window_title}: {exc}"
+                    )
+                finally:
+                    output.window_created = False
             cv2.waitKey(1)   # destroyWindowを反映させる
             self._window_created = False
 
@@ -297,6 +329,9 @@ class MediaController:
             print(
                 f"[MediaController] Cannot open video: {resolved_path}"
             )
+            self.show_black(output.display_id)
+            if on_finished:
+                self._invoke_callback(on_finished)
             return
 
 
@@ -351,6 +386,8 @@ class MediaController:
 
             output.video_playing = False
             output.video_capture = None
+            output.video_frame = None
+            self.show_black(output.display_id)
 
             if on_finished:
                 self._invoke_callback(
