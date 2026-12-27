@@ -18,7 +18,7 @@ from ..motions.height_control import adjust_height
 
 
 class FaceFollowShow(FaceFollowFlightController, Show):
-    """Face-follow Show using the reusable flight controller."""
+    """再利用可能な顔追従コントローラを使う顔追従Show。"""
 
     requires_face_analyzer = True
     use_media_output = True
@@ -32,7 +32,16 @@ class FaceFollowShow(FaceFollowFlightController, Show):
         frame_failure_timeout: float = 2.0,
         target_switch_interval: float = 15.0,
         target_lost_grace: float = 1.0,
+        face_confirm_duration: float = 0.5,
+        search_start_delay: float = 2.0,
+        search_yaw_speed: int = 20,
+        search_vertical_speed: int = 20,
+        search_yaw_interval: float = 2.0,
+        search_vertical_interval: float = 3.0,
+        search_min_height: int = 80,
+        search_max_height: int = 150,
         deadband: float = 0.08,
+        min_control_speed: int = 0,
         gain: float = 50.0,
         yaw_gain: float = 30.0,
         vertical_target_ratio: float = 0.3,
@@ -47,7 +56,16 @@ class FaceFollowShow(FaceFollowFlightController, Show):
             analyzer=analyzer,
             target_switch_interval=target_switch_interval,
             target_lost_grace=target_lost_grace,
+            face_confirm_duration=face_confirm_duration,
+            search_start_delay=search_start_delay,
+            search_yaw_speed=search_yaw_speed,
+            search_vertical_speed=search_vertical_speed,
+            search_yaw_interval=search_yaw_interval,
+            search_vertical_interval=search_vertical_interval,
+            search_min_height=search_min_height,
+            search_max_height=search_max_height,
             deadband=deadband,
+            min_control_speed=min_control_speed,
             gain=gain,
             yaw_gain=yaw_gain,
             vertical_target_ratio=vertical_target_ratio,

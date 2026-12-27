@@ -47,6 +47,25 @@ class FakeCv2:
         return frame[..., ::-1].copy()
 
 
+def test_media_controller_normalizes_window_keys_and_dispatches_async_handler():
+    async def verify():
+        received = []
+        controller = MediaController(FakeDrone())
+
+        async def handler(key):
+            received.append(key)
+
+        controller.set_key_handler(handler)
+        controller._dispatch_window_key(2490368)  # OpenCV UP
+        controller._dispatch_window_key(ord("p"))
+        controller._dispatch_window_key(ord("l"))
+        await asyncio.sleep(0)
+
+        assert received == ["UP", "p", "l"]
+
+    asyncio.run(verify())
+
+
 def test_camera_viewer_start_and_stop(monkeypatch):
     fake_cv2 = FakeCv2()
     monkeypatch.setattr("src.output.camera_viewer.cv2", fake_cv2)

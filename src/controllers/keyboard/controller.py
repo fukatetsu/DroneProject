@@ -179,3 +179,7 @@ class KeyboardController:
             await self._send_key_event(normalized_key)
         else:
             await self._send_command("show_key", {"key": normalized_key})
+
+    async def handle_key(self, key: str) -> None:
+        """コンソール以外の入力元（OpenCV表示窓など）からキーを処理する。"""
+        await self._handle_key(key)

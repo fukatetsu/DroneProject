@@ -58,6 +58,7 @@ class MockDroneController(DroneController):
             yaw=self._state.yaw,
             pitch=self._state.pitch,
             roll=self._state.roll,
+            height_tof=100,
         )
 
     async def land(self) -> None:
@@ -71,6 +72,7 @@ class MockDroneController(DroneController):
             yaw=self._state.yaw,
             pitch=self._state.pitch,
             roll=self._state.roll,
+            height_tof=0,
         )
 
     async def emergency(self) -> None:
@@ -84,6 +86,7 @@ class MockDroneController(DroneController):
             yaw=self._state.yaw,
             pitch=self._state.pitch,
             roll=self._state.roll,
+            height_tof=0,
         )
 
     async def flip(self, direction: str) -> None:
@@ -159,6 +162,7 @@ class MockDroneController(DroneController):
                         yaw=self._state.yaw,
                         pitch=self._state.pitch,
                         roll=self._state.roll,
+                        height_tof=next_height,
                     )
                 await asyncio.sleep(0.1)
         except asyncio.CancelledError:
@@ -176,6 +180,7 @@ class MockDroneController(DroneController):
             yaw=self._state.yaw,
             pitch=self._state.pitch,
             roll=self._state.roll,
+            height_tof=self._state.height_tof,
         )
         print(f"[MockDroneController] send_rc_control({left_right}, {forward_back}, {up_down}, {yaw})")
 

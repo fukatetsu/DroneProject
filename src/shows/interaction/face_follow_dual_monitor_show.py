@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Optional
 
 from ...analyzers.face_tracking_analyzer import FaceTrackingAnalyzer, VideoFrameUnavailable
 from ...controllers.drone import DroneController
@@ -12,37 +12,41 @@ from ..base.show import Show
 
 
 class FaceFollowDualMonitorShow(Show):
-    """Show face-follow annotations and the original camera feed separately.
+    """顔追従の注釈映像と元カメラ映像を別々に表示するShow。
 
-    The Show owns presentation and flight lifecycle.  Face detection, target
-    selection, and RC command generation are delegated to
-    :class:`FaceFollowFlightController` so another Show can reuse them.
+    表示と飛行のライフサイクルはShowが担当し、顔検出・対象選択・
+    RC指令生成は、他のShowからも再利用できる
+    :class:`FaceFollowFlightController` に委譲する。
     """
 
     requires_face_analyzer = True
     use_media_output = True
-
-    # A Show owns its performance plan.  The scenario JSON selects this Show;
-    # it does not describe the individual monitor cues.
-    MONITOR_SCHEDULE: Tuple[Dict[str, Any], ...] = (
-        {"display_id": 0, "content": "camera", "mode": "annotated", "start_after": 0.0},
-        {"display_id": 1, "content": "camera", "mode": "original", "start_after": 0.0},
-        # Each later cue replaces only the selected display's processor.  The
-        # other display keeps its current render mode until its own cue fires.
-        {"display_id": 0, "content": "camera", "mode": "white_boxes_only", "start_after": 2.0},
-        {"display_id": 1, "content": "camera", "mode": "overlay_only", "start_after": 4.0},
-        {"display_id": 0, "content": "camera", "mode": "overlay_only", "start_after": 6.0},
-        {"display_id": 1, "content": "camera", "mode": "white_boxes_only", "start_after": 8.0},
-    )
 
     def __init__(
         self,
         drone: DroneController,
         analyzer: Optional[FaceTrackingAnalyzer] = None,
         enable_output: bool = True,
-        duration: float = 10.0,
+        duration: float = 20.0,
         poll_interval: float = 0.1,
-        **control_options,
+        target_switch_interval: float = 15.0,
+        target_lost_grace: float = 1.0,
+        face_confirm_duration: float = 0.5,
+        search_start_delay: float = 2.0,
+        search_yaw_speed: int = 20,
+        search_vertical_speed: int = 20,
+        search_yaw_interval: float = 2.0,
+        search_vertical_interval: float = 3.0,
+        search_min_height: int = 40,
+        search_max_height: int = 120,
+        deadband: float = 0.08,
+        min_control_speed: int = 0,
+        gain: float = 50.0,
+        yaw_gain: float = 30.0,
+        vertical_target_ratio: float = 0.3,
+        max_speed: int = 100,
+        horizontal_target_ratio: float = 0.5,
+        rng=None,
     ) -> None:
         super().__init__(drone, enable_output=enable_output)
         self._analyzer = analyzer
@@ -51,16 +55,30 @@ class FaceFollowDualMonitorShow(Show):
         self._controller = FaceFollowFlightController(
             drone,
             analyzer=analyzer,
-            **control_options,
+            target_switch_interval=target_switch_interval,
+            target_lost_grace=target_lost_grace,
+            face_confirm_duration=face_confirm_duration,
+            search_start_delay=search_start_delay,
+            search_yaw_speed=search_yaw_speed,
+            search_vertical_speed=search_vertical_speed,
+            search_yaw_interval=search_yaw_interval,
+            search_vertical_interval=search_vertical_interval,
+            search_min_height=search_min_height,
+            search_max_height=search_max_height,
+            deadband=deadband,
+            min_control_speed=min_control_speed,
+            gain=gain,
+            yaw_gain=yaw_gain,
+            vertical_target_ratio=vertical_target_ratio,
+            max_speed=max_speed,
+            horizontal_target_ratio=horizontal_target_ratio,
+            rng=rng,
         )
         self._running = False
         self._flight_started = False
-        self._monitor_tasks: list[asyncio.Task] = []
-        self._validate_monitor_schedule()
         self.key_events.update(
             {
-                # Manual input is intentionally limited to the same two axes
-                # as automatic tracking: altitude and yaw.
+                # 手動操作も自動追従と同じく、高度と旋回だけを扱う。
                 "UP": lambda: self._manual(up_down=self._controller.max_speed),
                 "DOWN": lambda: self._manual(up_down=-self._controller.max_speed),
                 "LEFT": lambda: self._manual(yaw=-self._controller.max_speed),
@@ -77,58 +95,28 @@ class FaceFollowDualMonitorShow(Show):
 
         self._running = True
 
-        # The monitor cues are part of this Show's performance.  Immediate
-        # cues are applied before start() returns; delayed cues run in their
-        # own tasks so the ScenarioRunner can start the Show simultaneously.
-        for cue in self.MONITOR_SCHEDULE:
-            if cue["start_after"] == 0:
-                self._start_monitor_cue(cue)
-            else:
-                self._monitor_tasks.append(asyncio.create_task(self._run_monitor_cue(cue)))
-
     async def run(self) -> None:
         if not self._running:
             raise RuntimeError("FaceFollowDualMonitorShow not started")
 
-        # The camera stream is provided by MediaController/CameraViewer.  In
-        # mock mode this can be a MockDroneController frame; with no drone
-        # stream the existing camera fallback remains responsible for input.
+        # カメラ映像はMediaController/CameraViewerから取得する。
+        # Mock時はMockDroneControllerのフレームを使い、映像がない場合は
+        # 既存のPCカメラフォールバックが入力を担当する。
         await self.drone.takeoff()
         self._flight_started = True
-        deadline = time.monotonic() + self._duration
-        frame_failure_since: Optional[float] = None
+        render_task = asyncio.create_task(self._run_render_script())
         try:
-            while self._running and time.monotonic() < deadline:
-                now = time.monotonic()
-                try:
-                    # update() analyzes the frame, chooses a target, and
-                    # sends the tracking RC command through DroneController.
-                    self._controller.update(
-                        self.drone.get_video_frame(),
-                        captured_at=self.drone.get_video_frame_captured_at(),
-                        now=now,
-                    )
-                    frame_failure_since = None
-                except VideoFrameUnavailable:
-                    # Never keep the last movement command when camera input
-                    # is unavailable.
-                    self._controller.send_stop()
-                    if frame_failure_since is None:
-                        frame_failure_since = now
-                await asyncio.sleep(self._poll_interval)
+            await self._run_flight_script()
         finally:
+            render_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await render_task
             self._controller.send_stop()
 
     async def stop(self) -> None:
-        # Stop movement before releasing the camera and landing.  This also
-        # makes cancellation and ScenarioRunner LAND commands safe.
+        # カメラを解放して着陸する前に移動を停止する。
+        # キャンセルやScenarioRunnerのLAND指令でも安全に終了できるようにする。
         self._running = False
-        for task in self._monitor_tasks:
-            task.cancel()
-        for task in self._monitor_tasks:
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        self._monitor_tasks.clear()
         self._controller.send_stop()
         await self.media.disable_camera()
         if self._flight_started:
@@ -136,34 +124,52 @@ class FaceFollowDualMonitorShow(Show):
             await self.drone.land()
 
     async def _manual(self, up_down: int = 0, yaw: int = 0) -> None:
-        # FaceFollowFlightController serializes this temporary manual command
-        # with the next tracking updates; left/right and forward/back remain 0.
+        # 一時的な手動指令は次の追従更新まで有効にする。
+        # 左右移動と前後移動は常に0のままにする。
         self._controller.set_manual_control(up_down=up_down, yaw=yaw)
 
     def _frame_processor(self, mode: str):
-        """Create a MediaController-compatible processor for one display."""
+        """指定した表示モード用のMediaControllerプロセッサを生成する。"""
         return lambda frame: self._controller.render_frame(frame, mode=mode)
 
-    def _validate_monitor_schedule(self) -> None:
-        for cue in self.MONITOR_SCHEDULE:
-            if cue.get("content") != "camera":
-                raise ValueError("FaceFollowDualMonitorShow supports camera cues only")
-            if not isinstance(cue.get("display_id"), int) or cue["display_id"] < 0:
-                raise ValueError("monitor display_id must be a non-negative integer")
-            if float(cue.get("start_after", 0)) < 0:
-                raise ValueError("monitor start_after must not be negative")
-            mode = cue.get("mode", "original")
-            if mode != "original":
-                FaceFollowFlightController.validate_render_mode(mode)
+    async def _run_flight_script(self) -> None:
+        """顔追従飛行を時系列の台本として実行する。"""
+        deadline = time.monotonic() + self._duration
+        while self._running and time.monotonic() < deadline:
+            now = time.monotonic()
+            try:
+                self._controller.update(
+                    self.drone.get_video_frame(),
+                    captured_at=self.drone.get_video_frame_captured_at(),
+                    now=now,
+                )
+            except VideoFrameUnavailable:
+                self._controller.send_stop()
+            await asyncio.sleep(self._poll_interval)
 
-    async def _run_monitor_cue(self, cue: Dict[str, Any]) -> None:
-        await asyncio.sleep(float(cue["start_after"]))
-        if self._running:
-            self._start_monitor_cue(cue)
+    async def _run_render_script(self) -> None:
+        """2画面の表示切替を時系列の台本として実行する。"""
+        await self._show_camera_mode(0, "annotated")
+        await self._show_camera_mode(1, "original")
 
-    def _start_monitor_cue(self, cue: Dict[str, Any]) -> None:
-        display_id = int(cue["display_id"])
-        mode = cue.get("mode", "original")
+        await self._wait_for_render(2.0)
+        await self._show_camera_mode(0, "white_boxes_only")
+
+        await self._wait_for_render(2.0)
+        await self._show_camera_mode(1, "overlay_only")
+
+        await self._wait_for_render(2.0)
+        await self._show_camera_mode(0, "overlay_only")
+
+        await self._wait_for_render(2.0)
+        await self._show_camera_mode(1, "white_boxes_only")
+
+    async def _wait_for_render(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+    async def _show_camera_mode(self, display_id: int, mode: str) -> None:
+        if mode != "original":
+            FaceFollowFlightController.validate_render_mode(mode)
         self.media.configure_display(
             display_id=display_id,
             fullscreen=True,

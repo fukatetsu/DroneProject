@@ -12,16 +12,7 @@ from src.models.imu_state import ImuState
 from src.runtime.scenario import Scenario
 from src.shows.base import show as show_base_module
 from src.shows.interaction.face_follow_dual_monitor_show import FaceFollowDualMonitorShow
-
-
-TEST_MONITOR_SCHEDULE = (
-    {"display_id": 0, "content": "camera", "mode": "annotated", "start_after": 0.0},
-    {"display_id": 1, "content": "camera", "mode": "original", "start_after": 0.0},
-    {"display_id": 0, "content": "camera", "mode": "white_boxes_only", "start_after": 0.1},
-    {"display_id": 1, "content": "camera", "mode": "overlay_only", "start_after": 0.2},
-    {"display_id": 0, "content": "camera", "mode": "overlay_only", "start_after": 0.3},
-    {"display_id": 1, "content": "camera", "mode": "white_boxes_only", "start_after": 0.4},
-)
+from src.shows.interaction import face_follow_dual_monitor_real_test_show as real_test_module
 
 
 class FakeMedia:
@@ -78,14 +69,24 @@ class FakeKeyboardController:
     async def stop(self):
         pass
 
+    async def handle_key(self, key):
+        pass
+
 
 def run_main_cli(scenario_path, monkeypatch):
     """Run the real main.py CLI path with only external I/O mocked."""
     FakeMedia.instances = []
+
+    async def no_wait(self, seconds):
+        pass
+
+    # Keep the test fast while preserving the production script's explicit
+    # chronological calls to _show_camera_mode().
+    monkeypatch.setattr(FaceFollowDualMonitorShow, "_wait_for_render", no_wait)
     monkeypatch.setattr(
-        FaceFollowDualMonitorShow,
-        "MONITOR_SCHEDULE",
-        TEST_MONITOR_SCHEDULE,
+        real_test_module.FaceFollowDualMonitorRealTestShow,
+        "_wait_for_render",
+        no_wait,
     )
     monkeypatch.setattr(show_base_module, "MediaController", FakeMedia)
     monkeypatch.setattr(main_module, "UdpImuInput", FakeImuInput)
@@ -145,9 +146,42 @@ def test_main_cli_runs_face_follow_show_with_mock_and_scenario(tmp_path, monkeyp
     assert camera_calls[0][1]["processor"] is not None  # annotated
     assert camera_calls[1][1].get("processor") is None  # original camera
     assert all(call[1].get("processor") is not None for call in camera_calls[2:])
-    assert media.camera_call_times[2] - media.camera_call_times[0] >= 0.05
-    assert media.camera_call_times[3] - media.camera_call_times[1] >= 0.15
     assert any(call[0] == "shutdown" for call in media.calls)
+
+
+def test_main_cli_runs_real_test_show_and_adjusts_height_after_takeoff(
+    tmp_path, monkeypatch
+):
+    scenario_path = tmp_path / "face_follow_real_test_cli.json"
+    scenario_path.write_text(
+        json.dumps(
+            {
+                "shows": [
+                    {
+                        "id": "FaceFollowRealTestCli",
+                        "show": "FaceFollowDualMonitorRealTestShow",
+                        "transition": {"type": "duration", "seconds": 0.5},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    height_calls = []
+
+    async def fake_adjust_height(drone, **kwargs):
+        height_calls.append(kwargs["target_height"])
+
+    monkeypatch.setattr(real_test_module, "adjust_height", fake_adjust_height)
+
+    media_instances = run_main_cli(scenario_path, monkeypatch)
+
+    assert height_calls == [60]
+    camera_calls = [call for call in media_instances[0].calls if call[0] == "camera"]
+    assert [call[1]["display_id"] for call in camera_calls] == [
+        0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1
+    ]
 
 
 def test_main_cli_runs_video_show_then_face_follow_show(tmp_path, monkeypatch):
@@ -185,8 +219,6 @@ def test_main_cli_runs_video_show_then_face_follow_show(tmp_path, monkeypatch):
     assert face_camera_calls[0][1]["processor"] is not None
     assert face_camera_calls[1][1].get("processor") is None
     assert all(call[1].get("processor") is not None for call in face_camera_calls[2:])
-    assert face_media.camera_call_times[2] - face_media.camera_call_times[0] >= 0.05
-    assert face_media.camera_call_times[3] - face_media.camera_call_times[1] >= 0.15
     assert ("shutdown", True) in video_media.calls
     assert ("shutdown", False) in face_media.calls
 

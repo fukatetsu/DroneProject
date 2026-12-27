@@ -8,6 +8,8 @@ import pytest
 from src.analyzers.face_tracking_analyzer import FaceTrackingAnalyzer, VideoFrameUnavailable
 from src.controllers.drone.mock_controller import MockDroneController
 from src.controllers.drone.tello_controller import TelloController
+from src.controllers.face_follow_controller import FaceFollowFlightController
+from src.models.drone_state import DroneState
 from src.models.hoop_state import HoopState
 from src.models.face_state import FaceDetection, FaceTrackingState
 from src.output.camera_viewer import CameraViewer
@@ -274,7 +276,7 @@ def test_face_follow_manual_controls_are_serialized_with_tracking_and_select_tar
         assert drone.commands == [(0, 0, 45, 0)]
 
         show._send_current_command(faces[0], state, now + 1)
-        assert drone.commands == [(0, 0, 45, 0), (0, 0, 20, -45)]
+        assert drone.commands == [(0, 0, 45, 0), (0, 0, 20, -24)]
 
         await show.handle_key("DOWN")
         now = time.monotonic()
@@ -303,14 +305,127 @@ def test_face_follow_is_registered_with_its_analyzer(monkeypatch):
     main_module.register_builtin_shows(
         hoop_analyzer=object(),
         face_analyzer=analyzer,
-        face_follow_max_speed=15,
     )
 
     show = registry.create("FaceFollowShow", object())
     assert isinstance(show, FaceFollowShow)
     assert show._analyzer is analyzer
-    assert show.max_speed == 15
+    assert show.max_speed == 100
     assert show.media._enabled is True
+
+
+def test_face_follow_enters_search_flight_after_no_face_delay():
+    class RecordingDrone:
+        def __init__(self):
+            self.commands = []
+            self._state = DroneState(height_tof=100)
+
+        @property
+        def state(self):
+            return self._state
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(detector=lambda frame: ()),
+        search_start_delay=1.0,
+        search_yaw_speed=20,
+        search_vertical_speed=15,
+        search_yaw_interval=2.0,
+        search_vertical_interval=3.0,
+        search_min_height=80,
+        search_max_height=150,
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    assert drone.commands[-1] == (0, 0, 0, 0)
+
+    controller.update(frame, captured_at=1.0, now=1.0)
+    assert drone.commands[-1] == (0, 0, 15, 20)
+
+    drone._state = DroneState(height_tof=80)
+    controller.update(frame, captured_at=4.0, now=4.0)
+    assert drone.commands[-1] == (0, 0, 0, -20)
+
+    drone._state = DroneState(height_tof=150)
+    controller.update(frame, captured_at=7.0, now=7.0)
+    assert drone.commands[-1] == (0, 0, 0, -20)
+
+
+def test_face_follow_requires_persistent_detection_before_leaving_search():
+    class RecordingDrone:
+        def __init__(self):
+            self.commands = []
+            self._state = DroneState(height_tof=100)
+
+        @property
+        def state(self):
+            return self._state
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    detections = [[(10, 10, 20, 20, 1.0)], [], [(10, 10, 20, 20, 1.0)]]
+
+    def detect(_frame):
+        return detections.pop(0)
+
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(detector=detect),
+        face_confirm_duration=0.5,
+        search_start_delay=10.0,
+        search_yaw_speed=20,
+        search_vertical_speed=0,
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    assert drone.commands[-1] == (0, 0, 0, 0)
+    controller.update(frame, captured_at=0.1, now=0.1)
+    assert drone.commands[-1] == (0, 0, 0, 0)
+    controller.update(frame, captured_at=1.0, now=1.0)
+    assert drone.commands[-1] == (0, 0, 0, 0)
+
+
+def test_face_follow_releases_single_target_and_returns_to_search():
+    class RecordingDrone:
+        def __init__(self):
+            self.commands = []
+            self._state = DroneState(height_tof=100)
+
+        @property
+        def state(self):
+            return self._state
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(
+            detector=lambda frame: [(10, 10, 20, 20, 1.0)]
+        ),
+        face_confirm_duration=0.0,
+        target_switch_interval=1.0,
+        search_start_delay=0.0,
+        search_yaw_speed=20,
+        search_vertical_speed=0,
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    assert controller.target_id == 1
+    controller.update(frame, captured_at=2.0, now=2.0)
+
+    assert controller.target_id is None
+    assert drone.commands[-1] == (0, 0, 0, 20)
 
 
 class FirstChoice:
@@ -402,7 +517,20 @@ def test_face_follow_horizontal_target_ratio_controls_yaw_alignment():
 
     show._send_tracking_command(face, state)
 
-    assert drone.command == (0, 0, 0, -6)
+    assert drone.command == (0, 0, -20, -6)
+
+
+def test_face_follow_keeps_minimum_command_near_target_center():
+    controller = FaceFollowFlightController(
+        object(),
+        deadband=0.01,
+        min_control_speed=8,
+        max_speed=100,
+    )
+
+    assert controller._control_value(0.02, 30) == 8
+    assert controller._control_value(-0.02, 30) == -8
+    assert controller._control_value(0.01, 30) == 0
 
 
 def test_mock_face_follow_sends_limited_rc_and_stops_without_camera(monkeypatch):
@@ -430,6 +558,7 @@ def test_mock_face_follow_sends_limited_rc_and_stops_without_camera(monkeypatch)
             rng=random.Random(0),
             gain=1000,
             max_speed=25,
+            face_confirm_duration=0.0,
         )
         original_send = drone.send_rc_control
 

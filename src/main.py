@@ -22,6 +22,7 @@ import src.shows.ISCA
 import src.shows.reel
 import src.shows.interaction.face_follow_show
 import src.shows.interaction.face_follow_dual_monitor_show
+import src.shows.interaction.face_follow_dual_monitor_real_test_show
 
 
 from src.shows.base.show import Show
@@ -32,6 +33,9 @@ from src.shows.someji.s_align_yaw import AlignYawShow_s
 from src.shows.someji.s_kids_demo import KidsDemo_s
 from src.shows.interaction.face_follow_show import FaceFollowShow
 from src.shows.interaction.face_follow_dual_monitor_show import FaceFollowDualMonitorShow
+from src.shows.interaction.face_follow_dual_monitor_real_test_show import (
+    FaceFollowDualMonitorRealTestShow,
+)
 
 from src.controllers.drone import DroneController, MockDroneController
 from src.controllers.keyboard import KeyboardController
@@ -49,10 +53,15 @@ def register_builtin_shows(
     hoop_analyzer: HoopAnalyzer,
     face_analyzer: Optional[FaceTrackingAnalyzer] = None,
     enable_output: bool = False,
-    face_follow_max_speed: Optional[int] = None,
 ) -> None:
 
-    for cls in Show.__subclasses__():
+    def iter_show_classes(base: type[Show]):
+        # 実機テスト用など、既存Showを拡張したShowも登録対象にする。
+        for cls in base.__subclasses__():
+            yield cls
+            yield from iter_show_classes(cls)
+
+    for cls in iter_show_classes(Show):
 
         def _factory(
             drone: DroneController,
@@ -65,8 +74,6 @@ def register_builtin_shows(
                 kwargs["analyzer"] = hoop_analyzer
             elif getattr(cls, "requires_face_analyzer", False):
                 kwargs["analyzer"] = face_analyzer or FaceTrackingAnalyzer()
-                if face_follow_max_speed is not None:
-                    kwargs["max_speed"] = face_follow_max_speed
 
             show_enabled = (
                 enable_output
@@ -197,8 +204,6 @@ async def main() -> None:
             hoop_analyzer=hoop_analyzer,
             face_analyzer=FaceTrackingAnalyzer(),
             enable_output=args.camera,
-            # 実機モードのRC上限。調整の考え方はdocs/technical/system/face_follow_tuning.mdを参照。
-            face_follow_max_speed=100 if args.real else None,
         )
 
         # --------------------------------------------
@@ -217,6 +222,7 @@ async def main() -> None:
             runner.send_command,
             runner.send_key_event,
         )
+        runner.set_keyboard_handler(controller.handle_key)
 
         controller.start()
 

@@ -14,11 +14,11 @@ from ..models.face_state import FaceDetection, FaceTrackingState
 
 
 class FaceFollowFlightController:
-    """Reusable face-follow flight control independent of a Show.
+    """Showから独立して再利用できる顔追従飛行制御。
 
-    A caller supplies camera frames to :meth:`update`. The controller runs
-    face tracking, target selection, and RC command generation. Rendering and
-    Show lifecycle management remain the caller's responsibility.
+    呼び出し側が :meth:`update` にカメラフレームを渡すと、コントローラが
+    顔追跡・対象選択・RC指令生成を行う。描画とShowのライフサイクル管理は
+    呼び出し側が担当する。
     """
 
     MANUAL_CONTROL_TIMEOUT = 0.35
@@ -37,7 +37,16 @@ class FaceFollowFlightController:
         analyzer: Optional[FaceTrackingAnalyzer] = None,
         target_switch_interval: float = 15.0,
         target_lost_grace: float = 1.0,
+        face_confirm_duration: float = 0.5,
+        search_start_delay: float = 2.0,
+        search_yaw_speed: int = 20,
+        search_vertical_speed: int = 20,
+        search_yaw_interval: float = 2.0,
+        search_vertical_interval: float = 3.0,
+        search_min_height: int = 80,
+        search_max_height: int = 150,
         deadband: float = 0.08,
+        min_control_speed: int = 0,
         gain: float = 50.0,
         yaw_gain: float = 30.0,
         vertical_target_ratio: float = 0.3,
@@ -45,24 +54,84 @@ class FaceFollowFlightController:
         rng: Optional[random.Random] = None,
         horizontal_target_ratio: float = 0.5,
     ) -> None:
+        """顔追従飛行コントローラを生成する。
+
+        Args:
+            drone: ``send_rc_control``と``state.height_tof``を提供する
+                DroneController。飛行命令はこのオブジェクト経由で送る。
+            analyzer: カメラフレームから顔を検出する解析器。省略時は
+                最初の``update``で``FaceTrackingAnalyzer``を生成する。
+            target_switch_interval: 複数人を検出しているとき、現在の対象を
+                別の対象へ自動切替する間隔（秒）。
+            target_lost_grace: 選択中の顔を見失ったあと、別の対象へ切り替える
+                まで停止して待つ猶予時間（秒）。
+            face_confirm_duration: 顔を連続検出して追従を開始するまでの確認時間
+                （秒）。一瞬だけ映った誤検出では探索を終了しない。
+            search_start_delay: 顔を一人も検出できない状態から探索飛行へ
+                切り替えるまでの時間（秒）。
+            search_yaw_speed: 探索中の左右旋回速度。TelloのRC値で、符号は
+                内部で交互に切り替えるため絶対値を使う。
+            search_vertical_speed: 探索中の上下速度。ToFの上下限で安全側に
+                クランプされる。
+            search_yaw_interval: 探索中に旋回方向を切り替える間隔（秒）。
+            search_vertical_interval: 探索中に上下方向を切り替える間隔（秒）。
+            search_min_height: 探索飛行で許可する床面からのToF距離の下限（cm）。
+            search_max_height: 探索飛行で許可する床面からのToF距離の上限（cm）。
+            deadband: 顔の画面中心からの正規化誤差に対する不感帯。これ未満の
+                誤差では対応するRC値を0にする。
+            min_control_speed: 不感帯を超えた誤差に対して最低限出すRC速度。
+                比例計算値が小さくなっても、正中へ詰めるための速度を維持する。
+            gain: 顔の上下位置の誤差を上下RC速度へ変換する比例ゲイン。
+            yaw_gain: 顔の左右位置の誤差を旋回RC速度へ変換する比例ゲイン。
+            vertical_target_ratio: 顔を追従する画面内の目標Y位置。画面高に
+                対する0から1までの比率。
+            max_speed: 顔追従時の上下・旋回RC速度の絶対上限。
+            rng: 対象者のランダム選択に使う乱数生成器。テストでは固定seedの
+                生成器を渡すことで選択結果を再現できる。
+            horizontal_target_ratio: 顔を追従する画面内の目標X位置。画面幅に
+                対する0から1までの比率。
+
+        ``search_min_height``と``search_max_height``は絶対高度ではなく、
+        Telloの赤外線ToFセンサが返す床面からの距離を表す。
+        """
         if target_switch_interval <= 0:
             raise ValueError("target_switch_interval must be positive")
         if (
             target_lost_grace < 0
+            or face_confirm_duration < 0
+            or search_start_delay < 0
+            or search_yaw_interval <= 0
+            or search_vertical_interval <= 0
+            or search_min_height < 0
+            or search_max_height <= search_min_height
             or deadband < 0
+            or not 0 <= min_control_speed <= 100
             or gain < 0
             or yaw_gain < 0
             or not 0 < vertical_target_ratio < 1
             or not 0 < horizontal_target_ratio < 1
             or not 1 <= max_speed <= 100
+            or not 0 <= abs(search_yaw_speed) <= 100
+            or not 0 <= abs(search_vertical_speed) <= 100
         ):
             raise ValueError("Invalid face-follow control settings")
+        if min_control_speed > max_speed:
+            raise ValueError("min_control_speed must not exceed max_speed")
 
         self.drone = drone
         self._analyzer = analyzer
         self.target_switch_interval = target_switch_interval
         self.target_lost_grace = target_lost_grace
+        self.face_confirm_duration = face_confirm_duration
+        self.search_start_delay = search_start_delay
+        self.search_yaw_speed = int(search_yaw_speed)
+        self.search_vertical_speed = int(search_vertical_speed)
+        self.search_yaw_interval = search_yaw_interval
+        self.search_vertical_interval = search_vertical_interval
+        self.search_min_height = search_min_height
+        self.search_max_height = search_max_height
         self.deadband = deadband
+        self.min_control_speed = int(min_control_speed)
         self.gain = gain
         self.yaw_gain = yaw_gain
         self.vertical_target_ratio = vertical_target_ratio
@@ -71,8 +140,12 @@ class FaceFollowFlightController:
         self._rng = rng if rng is not None else random.Random()
         self._latest_tracking_state: Optional[FaceTrackingState] = None
         self._target_id: Optional[int] = None
+        self._blocked_target_id: Optional[int] = None
         self._target_selected_at = 0.0
         self._target_lost_at: Optional[float] = None
+        self._no_face_since: Optional[float] = None
+        self._face_seen_since: Optional[float] = None
+        self._search_started_at: Optional[float] = None
         self._manual_rc: Optional[Tuple[int, int, int, int]] = None
         self._manual_control_until = 0.0
 
@@ -91,7 +164,11 @@ class FaceFollowFlightController:
     def reset(self) -> None:
         self._latest_tracking_state = None
         self._target_id = None
+        self._blocked_target_id = None
         self._target_lost_at = None
+        self._no_face_since = None
+        self._face_seen_since = None
+        self._search_started_at = None
         self._manual_rc = None
         self._manual_control_until = 0.0
 
@@ -101,9 +178,9 @@ class FaceFollowFlightController:
         captured_at: Optional[float] = None,
         now: Optional[float] = None,
     ) -> FaceTrackingState:
-        # This method is the reusable boundary between a Show and face-follow
-        # flight behavior.  The caller supplies frames; the controller owns
-        # analysis, target selection, and RC command generation.
+        # Showと顔追従飛行を分離する再利用境界。
+        # フレームは呼び出し側から受け取り、解析・対象選択・RC指令生成は
+        # コントローラが担当する。
         if self._analyzer is None:
             self._analyzer = FaceTrackingAnalyzer()
         current_time = time.monotonic() if now is None else now
@@ -113,20 +190,67 @@ class FaceFollowFlightController:
             now=current_time,
         )
         self._latest_tracking_state = state
-        detection = self._select_target(state, current_time)
+        faces_confirmed = self._update_face_confirmation(state, current_time)
+        if faces_confirmed:
+            detection = self._select_target(state, current_time)
+        else:
+            # 単発の顔検出は誤認識の可能性があるため、対象選択に使わない。
+            detection = None
+
+        if detection is not None:
+            self._no_face_since = None
+            self._search_started_at = None
+        elif self._no_face_since is None:
+            self._no_face_since = current_time
         self._send_current_command(detection, state, current_time)
         return state
+
+    def _update_face_confirmation(
+        self,
+        state: FaceTrackingState,
+        now: float,
+    ) -> bool:
+        """顔が一定時間継続して検出されたかを判定する。"""
+        if not state.detections:
+            self._face_seen_since = None
+            return False
+        if self._face_seen_since is None:
+            self._face_seen_since = now
+        return now - self._face_seen_since >= self.face_confirm_duration
 
     def _select_target(self, state: FaceTrackingState, now: float) -> Optional[FaceDetection]:
         candidates = self._numbered_candidates(state)
         by_id = {face.track_id: face for face in candidates}
 
+        # 対象を一定時間追従した後、代替対象がなければ同じ顔を永続的に
+        # 追い続けず、探索へ戻す。対象が画面から消えれば再び選択を許可する。
+        if (
+            self._blocked_target_id is not None
+            and self._blocked_target_id not in by_id
+        ):
+            self._blocked_target_id = None
+        if self._blocked_target_id is not None:
+            candidates = [
+                face
+                for face in candidates
+                if face.track_id != self._blocked_target_id
+            ]
+            by_id = {face.track_id: face for face in candidates}
+
         if self._target_id in by_id:
-            if now - self._target_selected_at >= self.target_switch_interval and len(candidates) > 1:
-                alternatives = [face for face in candidates if face.track_id != self._target_id]
-                selected = self._rng.choice(alternatives)
-                self._target_id = selected.track_id
-                self._target_selected_at = now
+            if now - self._target_selected_at >= self.target_switch_interval:
+                alternatives = [
+                    face for face in candidates if face.track_id != self._target_id
+                ]
+                if alternatives:
+                    selected = self._rng.choice(alternatives)
+                    self._target_id = selected.track_id
+                    self._target_selected_at = now
+                else:
+                    self._blocked_target_id = self._target_id
+                    self._target_id = None
+                    self._target_lost_at = now
+                    return None
             self._target_lost_at = None
             return by_id.get(self._target_id)
 
@@ -178,9 +302,46 @@ class FaceFollowFlightController:
             return
         self._manual_rc = None
         if detection is None:
-            self.send_stop()
+            if self._should_search(now):
+                self._send_search_command(now)
+            else:
+                self.send_stop()
         else:
             self._send_tracking_command(detection, state)
+
+    def _should_search(self, now: float) -> bool:
+        """顔が見えない状態が続いたときに探索へ移るか判定する。"""
+        return (
+            self._no_face_since is not None
+            and now - self._no_face_since >= self.search_start_delay
+        )
+
+    def _send_search_command(self, now: float) -> None:
+        """高度を上下させながら左右を旋回する探索指令を送る。"""
+        if self._search_started_at is None:
+            self._search_started_at = now
+        elapsed = now - self._search_started_at
+        yaw_phase = int(elapsed / self.search_yaw_interval) % 2
+        vertical_phase = int(elapsed / self.search_vertical_interval) % 2
+        yaw = self.search_yaw_speed * (1 if yaw_phase == 0 else -1)
+        up_down = self.search_vertical_speed * (1 if vertical_phase == 0 else -1)
+        absolute_height = self._absolute_height()
+        if absolute_height is None:
+            # 高度センサが読めないときは、安全のため上下だけ停止する。
+            up_down = 0
+        elif absolute_height <= self.search_min_height and up_down < 0:
+            up_down = 0
+        elif absolute_height >= self.search_max_height and up_down > 0:
+            up_down = 0
+        self.drone.send_rc_control(0, 0, up_down, yaw)
+
+    def _absolute_height(self) -> Optional[int]:
+        """ToFセンサから取得した現在の絶対高度(cm)を返す。"""
+        state = getattr(self.drone, "state", None)
+        height = getattr(state, "height_tof", None)
+        if height is None or height < 0:
+            return None
+        return int(height)
 
     def _send_tracking_command(self, detection: FaceDetection, state: FaceTrackingState) -> None:
         center_x, center_y = detection.center
@@ -190,14 +351,18 @@ class FaceFollowFlightController:
         error_y = (center_y - vertical_target_y) / (state.frame_height / 2)
         yaw = self._control_value(error_x, self.yaw_gain)
         up_down = -self._control_value(error_y, self.gain)
-        # Face following currently controls altitude and yaw only.  Horizontal
-        # translation and forward/backward movement are deliberately stopped.
+        # 現在の顔追従は高度と旋回だけを制御する。
+        # 左右移動と前後移動は意図的に停止しておく。
         self.drone.send_rc_control(0, 0, up_down, yaw)
 
     def _control_value(self, error: float, gain: float) -> int:
         if abs(error) <= self.deadband:
             return 0
         value = int(error * gain)
+        if value == 0:
+            value = 1 if error > 0 else -1
+        if abs(value) < self.min_control_speed:
+            value = self.min_control_speed if value > 0 else -self.min_control_speed
         return max(-self.max_speed, min(self.max_speed, value))
 
     def send_stop(self) -> None:
@@ -213,11 +378,10 @@ class FaceFollowFlightController:
             )
 
     def render_frame(self, frame: Any, mode: str = "annotated", cv2_module=None) -> Any:
-        """Render the camera frame or a face-recognition layer.
+        """カメラ映像または顔認識レイヤーを描画する。
 
-        ``annotated`` preserves the existing output.  The ``*_only`` modes
-        use a black background because OpenCV windows cannot display a
-        transparent layer independently.
+        ``annotated`` は既存の出力を維持する。``*_only`` は、OpenCVの
+        ウィンドウで透明レイヤーを単独表示できないため黒背景を使う。
         """
         self.validate_render_mode(mode)
         if mode == "annotated":
@@ -248,8 +412,7 @@ class FaceFollowFlightController:
                 )
             return rendered
 
-        # Draw the existing annotation layer on a black frame, without the
-        # original camera pixels.
+        # 元のカメラ画素を含めず、黒背景に既存の注釈レイヤーを描画する。
         return self.annotate_frame(rendered, cv2_module=cv2_impl)
 
     def annotate_frame(self, frame: Any, cv2_module=None) -> Any:

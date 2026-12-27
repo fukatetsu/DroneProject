@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "FaceFollowDualMonitorRealTest",
+      "comment": "実機確認: 離陸後にToF床面距離を60cmへ調整してから顔追従と2画面演出を実行する",
+      "show": "FaceFollowDualMonitorRealTestShow",
+      "transition": { "type": "duration", "seconds": 180 }
+    }
+  ]
+}

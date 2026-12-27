@@ -58,6 +58,14 @@ class ScenarioRunner:
         self._running = False
         self.current_show: Optional[ShowProtocol] = None
         self._current_show_task: Optional[asyncio.Task[None]] = None
+        self._keyboard_handler: Optional[Callable[[str], Awaitable[None]]] = None
+
+    def set_keyboard_handler(
+        self,
+        handler: Optional[Callable[[str], Awaitable[None]]],
+    ) -> None:
+        """表示ウィンドウからのキー入力を現在のShowへ接続する。"""
+        self._keyboard_handler = handler
 
     @property
     def paused(self) -> bool:
@@ -107,6 +115,9 @@ class ScenarioRunner:
     async def _run_step(self, step: ScenarioStep) -> str:
         self.current_show = self.show_factory(step.show_name)
         await self.current_show.start()
+        media = getattr(self.current_show, "media", None)
+        if media is not None and hasattr(media, "set_key_handler"):
+            media.set_key_handler(self._keyboard_handler)
 
         try:
             action = await self._execute_show(step)
@@ -125,10 +136,18 @@ class ScenarioRunner:
 
         try:
             if step.transition.type == "manual":
-                return await self._run_manual(show_task)
-            if step.transition.type == "duration":
-                return await self._run_with_duration(show_task, step.transition.seconds)
-            return await self._run_until_finished(show_task)
+                action = await self._run_manual(show_task)
+            elif step.transition.type == "duration":
+                action = await self._run_with_duration(show_task, step.transition.seconds)
+            else:
+                action = await self._run_until_finished(show_task)
+
+            # Show側で発生した例外を必ず取得して再送出する。これを行わないと
+            # Telloのtakeoff失敗などが「Task exception was never retrieved」と
+            # いう警告だけになり、実際の原因が隠れてしまう。
+            if show_task.done() and not show_task.cancelled():
+                show_task.result()
+            return action
         finally:
             if not show_task.done():
                 show_task.cancel()

@@ -18,9 +18,9 @@ def test_keyboard_controller_routes_control_keys_and_show_keys():
             show_keys.append(key)
 
         controller = KeyboardController(send_command, send_key_event)
-        await controller._handle_key("p")
-        await controller._handle_key("UP")
-        await controller._handle_key("e")
+        await controller.handle_key("p")
+        await controller.handle_key("UP")
+        await controller.handle_key("e")
 
         assert commands == [
             (KeyboardCommand.PAUSE.value, None),

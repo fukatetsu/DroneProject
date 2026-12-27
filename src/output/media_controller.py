@@ -73,6 +73,8 @@ class MediaController:
 
         # tasks
         self._render_task: Optional[asyncio.Task] = None
+        self._key_handler: Optional[Callable[[str], Any]] = None
+        self._key_tasks: set[asyncio.Task] = set()
         self._volume_fade_task: Optional[asyncio.Task] = None
         self._outputs: dict[int, DisplayOutput] = {}
         self._render_output: Optional[DisplayOutput] = None
@@ -109,6 +111,38 @@ class MediaController:
     # =====================================================
     # Camera
     # =====================================================
+
+    def set_key_handler(self, handler: Optional[Callable[[str], Any]]) -> None:
+        """表示ウィンドウで取得したキーを受け取るハンドラを設定する。"""
+        self._key_handler = handler
+
+    @staticmethod
+    def _normalize_window_key(key_code: int) -> Optional[str]:
+        """OpenCVのキーコードをKeyboardController用のキー名へ変換する。"""
+        arrow_keys = {
+            2490368: "UP",
+            2621440: "DOWN",
+            2424832: "LEFT",
+            2555904: "RIGHT",
+        }
+        if key_code in arrow_keys:
+            return arrow_keys[key_code]
+        if 0 <= key_code <= 255:
+            key = chr(key_code)
+            return key if key.isprintable() else None
+        return None
+
+    def _dispatch_window_key(self, key_code: int) -> None:
+        if self._key_handler is None or key_code < 0:
+            return
+        key = self._normalize_window_key(key_code)
+        if key is None:
+            return
+        result = self._key_handler(key)
+        if inspect.isawaitable(result):
+            task = asyncio.create_task(result)
+            self._key_tasks.add(task)
+            task.add_done_callback(self._key_tasks.discard)
 
     async def enable_camera(self) -> None:
 
@@ -200,7 +234,8 @@ class MediaController:
                     self._display_frame(black_frame)
                 self._render_output = None
                 if cv2 is not None and self._outputs:
-                    cv2.waitKey(1)
+                    wait_key = getattr(cv2, "waitKeyEx", cv2.waitKey)
+                    self._dispatch_window_key(wait_key(1))
 
         if self._camera_viewer is not None:
             self._camera_viewer.stop()
@@ -449,7 +484,8 @@ class MediaController:
                         frame = self._create_black_frame()
                     self._display_frame(frame)
                 if cv2 is not None and self._outputs:
-                    cv2.waitKey(1)
+                    wait_key = getattr(cv2, "waitKeyEx", cv2.waitKey)
+                    self._dispatch_window_key(wait_key(1))
                 await asyncio.sleep(0.016)
         except asyncio.CancelledError:
             pass

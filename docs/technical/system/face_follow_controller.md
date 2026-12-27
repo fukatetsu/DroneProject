@@ -11,8 +11,8 @@
 
 `FaceFollowDualMonitorShow` では、次の範囲をShowの責務としている。
 
-- `start()`：顔追従状態を初期化し、カメラ表示とShow内部の表示切替キューを準備する
-- `run()`：離陸、フレームをコントローラへ渡す処理、演目の実行時間を管理する
+- `start()`：顔追従状態を初期化し、カメラ表示を準備する
+- `run()`：離陸、フレームをコントローラへ渡す処理、探索飛行、表示台本、演目の実行時間を管理する
 - `stop()`：RC指令を停止し、カメラ表示を解放し、必要なら着陸する
 - `handle_key()`：`Show.key_events`を通じて、この演目固有の手動操作を受け付ける
 - `MediaController`への依頼：どの映像をどのモニタへ表示するかを決める
@@ -31,7 +31,7 @@
 
 | コンポーネント | 担当 |
 |---|---|
-| `FaceFollowFlightController` | フレーム解析、顔候補の選択、対象切替、追従RC指令、手動RC指令、安全停止 |
+| `FaceFollowFlightController` | フレーム解析、顔候補の選択、対象切替、顔未検出時の探索RC指令、追従RC指令、手動RC指令、安全停止 |
 | `FaceFollowShow` | 通常の顔追従表示、Showの `start()` / `run()` / `stop()` |
 | `FaceFollowDualMonitorShow` | 2画面での顔認証表示・元カメラ映像・白枠単独表示・オーバーレイ単独表示の切替、演目固有の離陸・着陸、Showの実行時間管理 |
 | `FaceTrackingAnalyzer` | 画像からの顔検出とトラッキング状態の生成 |
@@ -47,6 +47,8 @@ DroneController.get_video_frame()
 FaceFollowFlightController.update()
   ├─ FaceTrackingAnalyzer.analyze()
   ├─ 対象顔の選択・切替
+  ├─ 顔あり: 高度・旋回の追従RC指令
+  ├─ 顔なし: 待機後に上下・旋回の探索RC指令
   └─ DroneController.send_rc_control()
 
 MediaController.show_camera()
@@ -71,6 +73,31 @@ drone.send_rc_control(
 
 手動キーも同じ制約で、`UP` / `DOWN` は上下移動、`LEFT` / `RIGHT` は旋回に割り当てられている。前後移動や左右移動を追加する場合は、まず [`FaceFollowFlightController.set_manual_control()`](../../../src/controllers/face_follow_controller.py) と追従指令の軸設計を変更し、実機投入前にMockテストを追加する。
 
+### 顔未検出時の探索飛行
+
+顔を検出できない状態が`search_start_delay`秒続くと、追従を停止状態から探索飛行へ切り替える。探索中は`search_yaw_speed`で旋回し、`search_yaw_interval`秒ごとに旋回方向を反転する。同時に`search_vertical_speed`で上下移動し、`search_vertical_interval`秒ごとに上下方向を反転する。上下移動は赤外線ToFセンサの床面からの距離（`DroneState.height_tof`）を読み取り、`search_min_height`以上`search_max_height`以下の範囲に制限する。顔を再検出すると、探索を終了して通常の追従へ戻る。センサ値が読めない場合は上下移動を停止する。
+
+これらの値はScenario JSONではなく、実行するShowのコンストラクタで指定する。`FaceFollowDualMonitorShow`を例にすると次のように記述する。
+
+```python
+show = FaceFollowDualMonitorShow(
+    drone,
+    search_start_delay=3.0,
+    search_yaw_speed=15,
+    search_vertical_speed=10,
+    search_yaw_interval=2.0,
+    search_vertical_interval=4.0,
+    search_min_height=80,
+    search_max_height=150,
+    gain=40.0,
+    yaw_gain=25.0,
+    max_speed=60,
+    target_switch_interval=20.0,
+)
+```
+
+`face_confirm_duration`秒以上連続して顔を検出した場合だけ追従を開始するため、一瞬だけ映った誤検出では探索を終了しない。`target_switch_interval`は追従対象を自動的に切り替える間隔で、別の顔があれば切り替える。別の顔がない場合は現在の顔を対象から外して探索へ戻り、同じ顔を無期限に追従し続けない。`target_lost_grace`は選択中の顔が一時的に見えなくなったときの停止猶予であり、`search_start_delay`とは別に探索開始までの時間を指定する。正中付近で比例指令が小さくなりすぎる場合は`min_control_speed`を設定し、不感帯を超えている間の最低速度を確保する。
+
 ## モニタ表示
 
 [`FaceFollowDualMonitorShow`](../../../src/shows/interaction/face_follow_dual_monitor_show.py) は次の設定を行う。
@@ -90,7 +117,7 @@ self.media.show_camera(display_id=1)
 
 ### 表示モード
 
-各モニタの表示内容と開始時刻は、`FaceFollowDualMonitorShow.MONITOR_SCHEDULE` としてShow内部に定義する。Scenario JSONにはこの演出内容を記述せず、実行するShow名だけを指定する。
+各モニタの表示内容と切り替え時刻は、`FaceFollowDualMonitorShow.run()` から呼び出す台本としてShow内部に記述する。`_show_camera_mode(display_id, mode)` を必要なタイミングごとに順番に呼び出し、Scenario JSONには演出内容を記述せず、実行するShow名だけを指定する。モニタ番号と表示内容は別の引数で指定する。
 
 | モード | 出力 |
 |---|---|
@@ -99,7 +126,7 @@ self.media.show_camera(display_id=1)
 | `white_boxes` | 元映像を表示し、認識した顔の矩形を白色で塗りつぶす |
 | `white_boxes_only` | 元映像を表示せず、黒背景に認識した顔の白い矩形だけを表示 |
 
-Show内部の既定演出では、モニタ0・1を開始時に表示する。その後、モニタ0を2秒後に`white_boxes_only`、モニタ1を4秒後に`overlay_only`、モニタ0を6秒後に`overlay_only`、モニタ1を8秒後に`white_boxes_only`へ切り替える。各キューは対象`display_id`だけを更新し、他のモニタの表示状態には影響しない。接続されていないモニタの出力は `MediaController` が無効化する。
+Show内部の既定演出では、モニタ0に`annotated`、モニタ1に`original`を表示してから、2秒ごとにモニタ0・1を個別に`white_boxes_only`、`overlay_only`へ切り替える。各呼び出しは対象`display_id`だけを更新し、他のモニタの表示状態には影響しない。接続されていないモニタの出力は `MediaController` が無効化する。待機処理と飛行処理は別タスクで動作するため、`run()`内では飛行命令と映像演出を時系列の台本として併記できる。
 
 `overlay_only` と `white_boxes_only` は、OpenCVウィンドウで透明なレイヤーを単独表示できないため、黒背景に描画する。オーバーレイ情報は [`FaceFollowFlightController.render_frame()`](../../../src/controllers/face_follow_controller.py) が生成し、Showはそれを各モニタの `processor` としてMediaControllerへ渡す。
 

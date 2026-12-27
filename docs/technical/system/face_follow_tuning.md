@@ -7,23 +7,32 @@
 - 顔を画面内のどこに合わせるか: [`FaceFollowShow`の`horizontal_target_ratio`と`vertical_target_ratio`](../../../src/shows/interaction/face_follow_show.py)
 - 顔のずれに対する旋回・上下の反応の強さ: 同ファイルの`yaw_gain`と`gain`
 - 小さなずれを無視する範囲: 同ファイルの`deadband`
-- RC指令の最大値: `FaceFollowShow`の`max_speed`。実機起動時は[`main.py`](../../../src/main.py)の`face_follow_max_speed=100 if args.real else None`が実機用の値を上書きします。
+- RC指令の最大値: 実行するShowの`max_speed`。飛行演出ごとにShowのコンストラクタで指定します。
 
-CLI実行時、目標比率・ゲイン・デッドバンドは[`face_follow_show.py`](../../../src/shows/interaction/face_follow_show.py)の`__init__`既定値を変更します。`FaceFollowShow(...)`を直接生成する箇所ではキーワード引数で上書きできます。起動時にまとめて調整する設定ファイルは現状ありません。
+制御値はShowの`__init__`で明示的に指定します。`FaceFollowShow`または`FaceFollowDualMonitorShow`の台本ごとに異なる設定を使えます。Scenario JSONはShow名だけを指定し、飛行制御値はShowの実装側で管理します。
 
 ## 設定値一覧
 
 | 設定 | 現在の既定値 | 意味・使い方 |
 |---|---:|---|
 | `horizontal_target_ratio` | `0.5` | 顔を合わせる水平位置。画像幅に対する割合で、0.5は中央。左右のカメラ取付ずれや、中央以外を目標にしたい場合に調整する。 |
-| `vertical_target_ratio` | `0.5` | 顔を合わせる垂直位置。画像高さに対する割合で、0.5は中央。0.5より小さい値は画面上側、大きい値は下側の目標になる。 |
+| `vertical_target_ratio` | `0.3` | 顔を合わせる垂直位置。画像高さに対する割合で、0.5は中央。0.5より小さい値は画面上側、大きい値は下側の目標になる。 |
 | `yaw_gain` | `30` | 水平方向のずれに対するYaw指令の強さ。大きくすると同じずれでより大きな旋回指令になる。 |
 | `gain` | `50` | 垂直方向のずれに対する上下指令の強さ。大きくすると同じずれで上下指令が大きくなる。 |
 | `deadband` | `0.08` | 正規化誤差がこの値以下なら該当軸の指令を0にする範囲。大きくすると小さな揺れを抑えられるが、中央付近に残るずれは大きくなる。 |
-| `max_speed` | `50` | 各軸へ出すRC指令の絶対値上限（許容範囲1〜100）。ゲインを上げてもこの値を超えない。 |
+| `min_control_speed` | `0` | 不感帯を超えた誤差に対する最低RC速度。比例計算値が小さいときも正中へ詰める。実機確認Showでは`8`を使用する。 |
+| `max_speed` | `100` | 各軸へ出すRC指令の絶対値上限（許容範囲1〜100）。ゲインを上げてもこの値を超えない。 |
 | `poll_interval` | `0.1`秒 | 顔解析・制御ループの周期。短くすると更新頻度が上がるが、処理負荷も増える。 |
 | `target_switch_interval` | `15`秒 | 複数の顔が候補にあるとき、追従対象を切り替えるまでの時間。 |
 | `target_lost_grace` | `1.0`秒 | 選択中の顔が一時的に見えなくなった場合に、対象を維持する猶予時間。猶予中はRC指令を停止する。 |
+| `face_confirm_duration` | `0.5`秒 | 顔を連続検出して追従を開始するまでの確認時間。単発の誤検出では探索を終了しない。 |
+| `search_start_delay` | `2.0`秒 | 顔を検出できない状態が続いたとき、探索飛行へ切り替えるまでの時間。 |
+| `search_yaw_speed` | `20` | 探索中に左右を見回す旋回RC指令。正負の値で旋回方向を指定する。 |
+| `search_vertical_speed` | `20` | 探索中に高度を上下させる上下RC指令。正負の方向を一定間隔で切り替える。 |
+| `search_yaw_interval` | `2.0`秒 | 探索中に旋回方向を切り替える周期。 |
+| `search_vertical_interval` | `3.0`秒 | 探索中に上下方向を切り替える周期。 |
+| `search_min_height` | `80`cm | ToFセンサで測定した床面からの距離。これより低くなる方向の上下指令を停止する。 |
+| `search_max_height` | `150`cm | ToFセンサで測定した床面からの距離。これより高くなる方向の上下指令を停止する。 |
 | `frame_failure_timeout` | `2.0`秒 | 映像入力が復旧しない場合にShowを異常終了するまでの時間。入力異常中はRC指令を停止する。 |
 
 目標位置の比率は`0 < ratio < 1`で指定します。例えば`horizontal_target_ratio=0.55`は、画面幅の55%位置を水平の目標とします。映像上には設定した水平・垂直の目標線が表示されます。
@@ -40,9 +49,9 @@ CLI実行時、目標比率・ゲイン・デッドバンドは[`face_follow_sho
 
 ## 実機モードのRC上限
 
-`FaceFollowShow.max_speed`の既定値は50ですが、`--real`で起動すると[`main.py`](../../../src/main.py)が`face_follow_max_speed=100`を渡し、実機向け上限を100にします。実機上限を調整する場合は、`main.py`の`face_follow_max_speed=100 if args.real else None`にある`100`を変更します。Mockではこの上書きは行わず、Showの既定値が使われます。
+`max_speed`は実行するShowのコンストラクタで指定します。`main.py`は顔追従の制御値を上書きしません。実機用とMock用で値を変える場合は、実行するShowを分けるか、Showの台本に適した値を設定してください。
 
-`max_speed`はTelloへのRC指令値（軸ごとの-100〜100）の絶対値上限であり、実際の速度を物理単位で直接指定する値ではありません。上限を上げると応答が急になり、衝突や姿勢変化のリスクも増します。安全確認なしに実機の上限を上げないでください。
+`max_speed`はTelloへのRC指令値（軸ごとの-100〜100）の絶対値上限であり、実際の速度を物理単位で直接指定する値ではありません。探索中の上下指令は、Telloの赤外線ToFセンサが返す床面からの距離を`DroneState.height_tof`で読み取り、`search_min_height`から`search_max_height`の範囲に制限します。センサ値を取得できない場合は、安全のため上下指令を停止します。
 
 ## 運用上の注意
 
