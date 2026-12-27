@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from dataclasses import dataclass, field
 from pathlib import Path
 import time
 import pygame
@@ -28,6 +29,27 @@ from ..controllers.drone.drone_controller import DroneController
 from .camera_viewer import CameraViewer
 from .image_transition import ImageTransition
 
+
+@dataclass
+class DisplayOutput:
+    """State owned by one physical display/window."""
+
+    display_id: int
+    monitor_index: int
+    window_title: str
+    fullscreen: bool = False
+    fit_mode: str = "contain"
+    display_mode: str = "Black"
+    image_frame: Any = None
+    video_capture: Any = None
+    video_task: Optional[asyncio.Task] = None
+    video_frame: Any = None
+    video_playing: bool = False
+    camera_frame_processor: Optional[Callable[[Any], Any]] = None
+    on_video_finished: Optional[Callable[[], None]] = None
+    window_created: bool = False
+
+
 class MediaController:
     """Manage all media output.
 
@@ -49,20 +71,14 @@ class MediaController:
         self._camera_viewer: Optional[CameraViewer] = None
         self._camera_frame_processor: Optional[Callable[[Any], Any]] = None
 
-        # display
-        self._display_mode = "Black"
-
-        self._image_frame = None
-        self._video_frame = None
-
         # tasks
         self._render_task: Optional[asyncio.Task] = None
-        self._video_task: Optional[asyncio.Task] = None
         self._volume_fade_task: Optional[asyncio.Task] = None
+        self._outputs: dict[int, DisplayOutput] = {}
+        self._render_output: Optional[DisplayOutput] = None
 
-        self._video_playing = False
-
-        # window
+        # Legacy attributes remain as read-only-compatible state for callers
+        # and tests that used the original one-window implementation.
         self._window_title = "Drone Media Output"
         self._window_created = False
 
@@ -117,7 +133,10 @@ class MediaController:
             self._camera_viewer.stop()
             self._camera_viewer = None
 
-        self.show_black()
+        for display_id in list(self._outputs):
+            self.show_black(display_id)
+        if not self._outputs:
+            self.show_black(0)
 
 
 
@@ -126,31 +145,41 @@ class MediaController:
 
 
 
-    def show_camera(self) -> None:
+    def show_camera(
+        self,
+        display_id: int = 0,
+        processor: Optional[Callable[[Any], Any]] = None,
+    ) -> None:
 
         if not self._enabled:
             return
 
         self._ensure_render_loop()
 
-        if not self._camera_enabled:
-            self.show_black()
+        output = self._get_or_create_output(display_id)
+        if output is None or not self._camera_enabled:
+            self.show_black(display_id)
             return
 
         if self._camera_viewer is not None:
             self._camera_viewer.resume()
-        self._display_mode = "Camera"
+        output.display_mode = "Camera"
+        output.camera_frame_processor = processor
 
     def set_camera_frame_processor(
         self,
         processor: Optional[Callable[[Any], Any]],
+        display_id: int = 0,
     ) -> None:
-        self._camera_frame_processor = processor
+        output = self._get_or_create_output(display_id)
+        if output is not None:
+            output.camera_frame_processor = processor
 
 
 
     async def shutdown(self) -> None:
-        self._stop_video()
+        for output in list(self._outputs.values()):
+            self._stop_video(output)
 
         if self._camera_viewer is not None:
             self._camera_viewer.stop()
@@ -179,13 +208,18 @@ class MediaController:
     # Image
     # =====================================================
 
-    def show_image(self, path: str) -> None:
+    def show_image(self, path: str, display_id: int = 0) -> None:
 
         if not self._enabled:
             return
 
-        self._pause_camera_viewer()
+        if not self._has_camera_output(except_display_id=display_id):
+            self._pause_camera_viewer()
         self._ensure_render_loop()
+
+        output = self._get_or_create_output(display_id)
+        if output is None:
+            return
 
         resolved_path = self._resolve_asset_path(
             path,
@@ -197,11 +231,11 @@ class MediaController:
         )
 
         if frame is None:
-            self.show_black()
+            self.show_black(display_id)
             return
 
-        self._image_frame = frame
-        self._display_mode = "Image"
+        output.image_frame = frame
+        output.display_mode = "Image"
 
 
 
@@ -213,18 +247,24 @@ class MediaController:
         self,
         path: str,
         on_finished: Optional[Callable[[], None]] = None,
+        display_id: int = 0,
     ) -> None:
 
         if not self._enabled:
             return
 
-        self._pause_camera_viewer()
+        if not self._has_camera_output(except_display_id=display_id):
+            self._pause_camera_viewer()
         self._ensure_render_loop()
 
-        self._stop_video()
+        output = self._get_or_create_output(display_id)
+        if output is None:
+            return
+        self._stop_video(output)
 
-        self._video_task = asyncio.create_task(
+        output.video_task = asyncio.create_task(
             self._video_loop(
+                output,
                 path,
                 on_finished,
             )
@@ -234,6 +274,7 @@ class MediaController:
 
     async def _video_loop(
         self,
+        output: DisplayOutput,
         path: str,
         on_finished: Optional[Callable[[], None]],
     ) -> None:
@@ -259,8 +300,10 @@ class MediaController:
             return
 
 
-        self._video_playing = True
-        self._display_mode = "Video"
+        output.video_capture = capture
+        output.video_playing = True
+        output.on_video_finished = on_finished
+        output.display_mode = "Video"
 
 
         fps = capture.get(
@@ -279,14 +322,14 @@ class MediaController:
 
         try:
 
-            while self._video_playing:
+            while output.video_playing:
 
                 ok, frame = capture.read()
 
                 if not ok:
                     break
 
-                self._video_frame = frame
+                output.video_frame = frame
 
                 frame_index += 1
 
@@ -306,7 +349,8 @@ class MediaController:
 
             capture.release()
 
-            self._video_playing = False
+            output.video_playing = False
+            output.video_capture = None
 
             if on_finished:
                 self._invoke_callback(
@@ -315,24 +359,29 @@ class MediaController:
 
 
 
-    def stop_video(self) -> None:
-
-        self._stop_video()
-
-
-
-    def is_playing_video(self) -> bool:
-        return self._video_playing
+    def stop_video(self, display_id: int = 0) -> None:
+        output = self._outputs.get(display_id)
+        if output is not None:
+            self._stop_video(output)
 
 
 
-    def _stop_video(self):
+    def is_playing_video(self, display_id: int = 0) -> bool:
+        output = self._outputs.get(display_id)
+        return output.video_playing if output is not None else False
 
-        self._video_playing = False
 
-        if self._video_task is not None:
-            self._video_task.cancel()
-            self._video_task = None
+
+    def _stop_video(self, output: DisplayOutput):
+        output.video_playing = False
+
+        if output.video_task is not None:
+            output.video_task.cancel()
+            output.video_task = None
+
+        if output.video_capture is not None:
+            output.video_capture.release()
+            output.video_capture = None
 
 
 
@@ -340,79 +389,72 @@ class MediaController:
     # Display
     # =====================================================
 
-    def show_black(self) -> None:
+    def show_black(self, display_id: int = 0) -> None:
 
         if not self._enabled:
             return
 
         self._ensure_render_loop()
 
-        self._display_mode = "Black"
+        output = self._get_or_create_output(display_id)
+        if output is not None:
+            output.display_mode = "Black"
 
 
 
     async def _render_loop(self):
-
         try:
-
             while True:
-
-                frame = self._get_current_frame()
-
-                if frame is None:
-                    frame = self._create_black_frame()
-
-
-                self._display_frame(
-                    frame
-                )
-
-
-                await asyncio.sleep(
-                    0.016
-                )
-
-
+                for output in list(self._outputs.values()):
+                    self._render_output = output
+                    frame = self._get_current_frame(output)
+                    if frame is None:
+                        frame = self._create_black_frame()
+                    self._display_frame(frame)
+                if cv2 is not None and self._outputs:
+                    cv2.waitKey(1)
+                await asyncio.sleep(0.016)
         except asyncio.CancelledError:
             pass
+        finally:
+            self._render_output = None
 
 
 
-    def _get_current_frame(self):
+    def _get_current_frame(self, output: Optional[DisplayOutput] = None):
+        output = output or self._outputs.get(0)
+        if output is None and getattr(self, "_display_mode", None) == "Camera":
+            output = DisplayOutput(
+                display_id=0,
+                monitor_index=0,
+                window_title=self._window_title,
+                display_mode="Camera",
+                camera_frame_processor=self._camera_frame_processor,
+            )
+        if output is None:
+            return None
 
-        if self._display_mode == "Camera":
-
+        if output.display_mode == "Camera":
             if self._camera_viewer is None:
                 return None
-
             frame = self._camera_viewer.get_frame()
-            if frame is None or self._camera_frame_processor is None:
+            if frame is None or output.camera_frame_processor is None:
                 processed_frame = frame
             else:
-                processed_frame = self._camera_frame_processor(frame)
-
+                processed_frame = output.camera_frame_processor(frame)
             if processed_frame is not None and cv2 is not None:
                 return cv2.cvtColor(processed_frame, cv2.COLOR_RGB2BGR)
             return processed_frame
 
+        if output.display_mode == "Video":
+            return output.video_frame
 
-
-        if self._display_mode == "Video":
-
-            return self._video_frame
-
-
-
-        if self._display_mode == "Image":
-
-            if self._blend_frame is not None:
+        if output.display_mode == "Image":
+            if output is self._outputs.get(0) and self._blend_frame is not None:
                 return self._blend_frame
+            return output.image_frame
 
-            return self._image_frame
-
-
-
-        return self._create_black_frame()
+        return None
 
 
 
@@ -425,17 +467,11 @@ class MediaController:
             return
 
 
+        output = self._render_output or self._outputs.get(0)
+        if output is None:
+            return
         self._ensure_window()
-
-
-        cv2.imshow(
-            self._window_title,
-            frame,
-        )
-
-        cv2.waitKey(
-            1
-        )
+        cv2.imshow(output.window_title, self._fit_frame(frame, output))
 
 
 
@@ -455,8 +491,14 @@ class MediaController:
         if not self._enabled:
             return
 
+        display_id = 0 if monitor is None else monitor
+        output = self._get_or_create_output(display_id)
+        if output is None:
+            return
+        self._render_output = output
         self._ensure_window()
-        if cv2 is None or not self._window_created:
+        self._render_output = None
+        if cv2 is None or not output.window_created:
             return
 
         # モニタ位置を取得
@@ -484,52 +526,135 @@ class MediaController:
 
         if width is not None and height is not None:
             cv2.resizeWindow(
-                self._window_title,
+                output.window_title,
                 width,
                 height,
             )
 
         if x is not None and y is not None:
             cv2.moveWindow(
-                self._window_title,
+                output.window_title,
                 x,
                 y,
             )
 
 
 
-    def set_fullscreen(self, enabled: bool) -> None:
-        if cv2 is None:
+    def set_fullscreen(self, enabled: bool, display_id: int = 0) -> None:
+        output = self._get_or_create_output(display_id)
+        if output is None:
             return
-
+        output.fullscreen = enabled
+        self._render_output = output
         self._ensure_window()
-        if not self._window_created:
-            return
+        self._render_output = None
+        self._apply_monitor_window(output)
+        return
 
-        cv2.setWindowProperty(
-            self._window_title,
-            cv2.WND_PROP_FULLSCREEN,
-            cv2.WINDOW_FULLSCREEN if enabled else cv2.WINDOW_NORMAL,
+    def configure_display(
+        self,
+        display_id: int = 0,
+        fullscreen: bool = False,
+        fit_mode: str = "contain",
+    ) -> bool:
+        if fit_mode not in {"contain", "cover"}:
+            raise ValueError("fit_mode must be 'contain' or 'cover'")
+        output = self._get_or_create_output(display_id)
+        if output is None:
+            return False
+        output.fullscreen = fullscreen
+        output.fit_mode = fit_mode
+        self._render_output = output
+        self._ensure_window()
+        self._render_output = None
+        self._apply_monitor_window(output)
+        return True
+
+    def _ensure_window(self, output: Optional[DisplayOutput] = None):
+        output = output or self._render_output or self._outputs.get(0)
+        if output is None or cv2 is None or output.window_created:
+            return
+        cv2.namedWindow(output.window_title, cv2.WINDOW_NORMAL)
+        output.window_created = True
+        if output.display_id == 0:
+            self._window_created = True
+
+    def _apply_monitor_window(self, output: DisplayOutput) -> None:
+        if cv2 is None or not output.window_created:
+            return
+        monitor = self._get_monitor(output.monitor_index)
+        if monitor is None:
+            return
+        if hasattr(cv2, "resizeWindow"):
+            cv2.resizeWindow(output.window_title, monitor.width, monitor.height)
+        if hasattr(cv2, "moveWindow"):
+            cv2.moveWindow(output.window_title, monitor.x, monitor.y)
+        if hasattr(cv2, "setWindowProperty") and hasattr(cv2, "WND_PROP_FULLSCREEN"):
+            cv2.setWindowProperty(
+                output.window_title,
+                cv2.WND_PROP_FULLSCREEN,
+                cv2.WINDOW_FULLSCREEN if output.fullscreen else cv2.WINDOW_NORMAL,
+            )
+
+    def _fit_frame(self, frame: Any, output: DisplayOutput) -> Any:
+        if cv2 is None or np is None or frame is None:
+            return frame
+        monitor = self._get_monitor(output.monitor_index)
+        if monitor is None or not hasattr(frame, "shape") or len(frame.shape) < 2:
+            return frame
+        src_h, src_w = frame.shape[:2]
+        if src_w <= 0 or src_h <= 0:
+            return frame
+        if output.fit_mode == "cover":
+            scale = max(monitor.width / src_w, monitor.height / src_h)
+        else:
+            scale = min(monitor.width / src_w, monitor.height / src_h)
+        dst_w = max(1, int(src_w * scale))
+        dst_h = max(1, int(src_h * scale))
+        resized = cv2.resize(frame, (dst_w, dst_h))
+        if output.fit_mode == "cover":
+            left = max(0, (dst_w - monitor.width) // 2)
+            top = max(0, (dst_h - monitor.height) // 2)
+            return resized[top:top + monitor.height, left:left + monitor.width]
+        canvas = np.zeros((monitor.height, monitor.width, 3), dtype=resized.dtype)
+        left = (monitor.width - dst_w) // 2
+        top = (monitor.height - dst_h) // 2
+        canvas[top:top + dst_h, left:left + dst_w] = resized
+        return canvas
+
+    def _get_monitor(self, display_id: int):
+        try:
+            monitors = get_monitors()
+        except Exception as exc:
+            print(f"[MediaController] Cannot enumerate monitors: {exc}")
+            return None
+        if not isinstance(display_id, int) or display_id < 0 or display_id >= len(monitors):
+            print(f"[MediaController] Display {display_id} is not connected; output disabled")
+            return None
+        return monitors[display_id]
+
+    def _get_or_create_output(self, display_id: int) -> Optional[DisplayOutput]:
+        if not isinstance(display_id, int) or display_id < 0:
+            print(f"[MediaController] Invalid display id: {display_id}")
+            return None
+        output = self._outputs.get(display_id)
+        if output is not None:
+            return output
+        if self._get_monitor(display_id) is None:
+            return None
+        output = DisplayOutput(
+            display_id=display_id,
+            monitor_index=display_id,
+            window_title=f"Drone Media Output - monitor{display_id}",
         )
+        self._outputs[display_id] = output
+        return output
 
-        cv2.waitKey(1)
-
-
-
-    def _ensure_window(self):
-
-        if self._window_created:
-            return
-
-        if cv2 is None:
-            return
-
-        cv2.namedWindow(
-            self._window_title,
-            cv2.WINDOW_NORMAL,
+    def _has_camera_output(self, except_display_id: Optional[int] = None) -> bool:
+        return any(
+            output.display_mode == "Camera" and output.display_id != except_display_id
+            for output in self._outputs.values()
         )
-
-        self._window_created = True
 
 
 
@@ -801,7 +926,8 @@ class MediaController:
         self._enabled = enabled
 
         if not enabled:
-            self._stop_video()
+            for output in list(self._outputs.values()):
+                self._stop_video(output)
 
 
 
@@ -908,6 +1034,7 @@ class MediaController:
         effect: str = "fade",
         easing: str = "linear",
         duration: float = 1.0,
+        display_id: int = 0,
     ) -> None:
         """
         Start an image transition.
@@ -956,6 +1083,10 @@ class MediaController:
         if not self._enabled:
             return
 
+        output = self._get_or_create_output(display_id)
+        if output is None:
+            return
+
         self._ensure_render_loop()
 
         from_image = self._load_image_frame(
@@ -996,9 +1127,9 @@ class MediaController:
         self._blend_from = from_image
         self._blend_to = to_image
 
-        self._image_frame = from_image
+        output.image_frame = from_image
         self._blend_frame = from_image
-        self._display_mode = "Image"
+        output.display_mode = "Image"
 
         generation = self._blend_generation
 
@@ -1065,7 +1196,9 @@ class MediaController:
             # Complete transition
             #
             if generation == self._blend_generation:
-                self._image_frame = self._blend_to
+                output = self._outputs.get(0)
+                if output is not None:
+                    output.image_frame = self._blend_to
                 self._blend_frame = None
 
         except asyncio.CancelledError:

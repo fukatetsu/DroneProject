@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -137,3 +138,44 @@ def test_camera_preview_converts_rgb_frames_to_bgr_for_opencv(monkeypatch):
 
     displayed_frame = controller._get_current_frame()
     assert displayed_frame.tolist() == [[[0, 0, 255]]]
+
+
+def test_media_controller_keeps_independent_display_states(monkeypatch):
+    monkeypatch.setattr(
+        "src.output.media_controller.get_monitors",
+        lambda: [
+            SimpleNamespace(x=0, y=0, width=1920, height=1080),
+            SimpleNamespace(x=1920, y=0, width=1080, height=1920),
+        ],
+    )
+    monkeypatch.setattr("src.output.media_controller.cv2", FakeCv2())
+
+    controller = MediaController(FakeDrone())
+    asyncio.run(controller.enable_camera())
+
+    first_processor = lambda frame: frame
+    second_processor = lambda frame: frame
+    controller.show_camera(display_id=0, processor=first_processor)
+    controller.show_camera(display_id=1, processor=second_processor)
+
+    assert sorted(controller._outputs) == [0, 1]
+    assert controller._outputs[0].display_mode == "Camera"
+    assert controller._outputs[1].display_mode == "Camera"
+    assert controller._outputs[0].camera_frame_processor is first_processor
+    assert controller._outputs[1].camera_frame_processor is second_processor
+    assert controller._camera_viewer is not None
+
+    asyncio.run(controller.shutdown())
+
+
+def test_unavailable_display_is_disabled_without_affecting_connected_outputs(monkeypatch):
+    monkeypatch.setattr(
+        "src.output.media_controller.get_monitors",
+        lambda: [SimpleNamespace(x=0, y=0, width=1920, height=1080)],
+    )
+    monkeypatch.setattr("src.output.media_controller.cv2", FakeCv2())
+
+    controller = MediaController(FakeDrone())
+    assert controller.configure_display(0, fullscreen=True, fit_mode="contain") is True
+    assert controller.configure_display(1, fullscreen=True, fit_mode="cover") is False
+    assert sorted(controller._outputs) == [0]
