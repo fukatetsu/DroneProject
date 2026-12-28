@@ -44,6 +44,12 @@
 
 ## Documentation maintenance
 
+## Python Show documentation
+
+- Showから呼び出される各関数には、処理内容と引数の意味が分かるdocstringを付ける。
+- `start()`、`run()`、`stop()`だけでなく、Show内部の表示台本、制御、待機、補助関数にもdocstringを付ける。
+- docstringはVS CodeのPylanceホバー表示で確認できる内容にし、実装変更時は内容も更新する。
+
 - 実装変更時は対応するMarkdownも確認する。
 - 実装済み、設計案、未実装の計画を明確に分ける。
 - ファイル名、クラス名、CLIオプション、ScenarioのShow名はソースコードと一致させる。

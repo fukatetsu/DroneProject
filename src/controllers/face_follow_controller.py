@@ -244,18 +244,41 @@ class FaceFollowFlightController:
 
     @staticmethod
     def _validate_range(value, name: str) -> None:
+        """Execute _validate_range.
+
+        Args:
+            value: Value passed to _validate_range.
+            name: Value passed to _validate_range.
+
+        Returns:
+            Result returned by _validate_range.
+        """
         if value is None:
             return
         if len(value) != 2 or value[0] < 0 or value[1] < value[0]:
             raise ValueError(f"Invalid {name}")
 
     def _sample_range(self, value: Tuple[float, float], integer: bool = False):
+        """Execute _sample_range.
+
+        Args:
+            value: Value passed to _sample_range.
+            integer: Value passed to _sample_range.
+
+        Returns:
+            Result returned by _sample_range.
+        """
         if value[0] == value[1]:
             return int(value[0]) if integer else value[0]
         sampled = self._rng.uniform(value[0], value[1])
         return int(round(sampled)) if integer else sampled
 
     def _sample_search_motion(self) -> None:
+        """Execute _sample_search_motion.
+
+        Returns:
+            Result returned by _sample_search_motion.
+        """
         self._search_yaw_speed_current = self._sample_range(
             self.search_yaw_speed_range,
             integer=True,
@@ -287,17 +310,37 @@ class FaceFollowFlightController:
 
     @property
     def analyzer(self) -> Optional[FaceTrackingAnalyzer]:
+        """Execute analyzer.
+
+        Returns:
+            Result returned by analyzer.
+        """
         return self._analyzer
 
     @property
     def latest_tracking_state(self) -> Optional[FaceTrackingState]:
+        """Execute latest_tracking_state.
+
+        Returns:
+            Result returned by latest_tracking_state.
+        """
         return self._latest_tracking_state
 
     @property
     def target_id(self) -> Optional[int]:
+        """Execute target_id.
+
+        Returns:
+            Result returned by target_id.
+        """
         return self._target_id
 
     def reset(self) -> None:
+        """Execute reset.
+
+        Returns:
+            Result returned by reset.
+        """
         self._latest_tracking_state = None
         self._target_id = None
         self._blocked_target_id = None
@@ -327,6 +370,16 @@ class FaceFollowFlightController:
         # Showと顔追従飛行を分離する再利用境界。
         # フレームは呼び出し側から受け取り、解析・対象選択・RC指令生成は
         # コントローラが担当する。
+        """Execute update.
+
+        Args:
+            frame: Value passed to update.
+            captured_at: Value passed to update.
+            now: Value passed to update.
+
+        Returns:
+            Result returned by update.
+        """
         if self._analyzer is None:
             self._analyzer = FaceTrackingAnalyzer()
         current_time = time.monotonic() if now is None else now
@@ -376,6 +429,15 @@ class FaceFollowFlightController:
         return now - self._face_seen_since >= self.face_confirm_duration
 
     def _select_target(self, state: FaceTrackingState, now: float) -> Optional[FaceDetection]:
+        """Execute _select_target.
+
+        Args:
+            state: Value passed to _select_target.
+            now: Value passed to _select_target.
+
+        Returns:
+            Result returned by _select_target.
+        """
         candidates = self._numbered_candidates(state)
         by_id = {face.track_id: face for face in candidates}
 
@@ -498,9 +560,25 @@ class FaceFollowFlightController:
 
     @staticmethod
     def _numbered_candidates(state: FaceTrackingState) -> List[FaceDetection]:
+        """Execute _numbered_candidates.
+
+        Args:
+            state: Value passed to _numbered_candidates.
+
+        Returns:
+            Result returned by _numbered_candidates.
+        """
         return sorted(state.detections, key=lambda face: face.area, reverse=True)[:3]
 
     def select_target_by_number(self, number: int) -> None:
+        """Execute select_target_by_number.
+
+        Args:
+            number: Value passed to select_target_by_number.
+
+        Returns:
+            Result returned by select_target_by_number.
+        """
         state = self._latest_tracking_state
         if state is None:
             return
@@ -513,6 +591,15 @@ class FaceFollowFlightController:
         self._target_lost_at = None
 
     def set_manual_control(self, up_down: int = 0, yaw: int = 0) -> None:
+        """Execute set_manual_control.
+
+        Args:
+            up_down: Value passed to set_manual_control.
+            yaw: Value passed to set_manual_control.
+
+        Returns:
+            Result returned by set_manual_control.
+        """
         self._manual_rc = (0, 0, up_down, yaw)
         self._manual_control_until = time.monotonic() + self.MANUAL_CONTROL_TIMEOUT
 
@@ -522,6 +609,16 @@ class FaceFollowFlightController:
         state: FaceTrackingState,
         now: float,
     ) -> None:
+        """Execute _send_current_command.
+
+        Args:
+            detection: Value passed to _send_current_command.
+            state: Value passed to _send_current_command.
+            now: Value passed to _send_current_command.
+
+        Returns:
+            Result returned by _send_current_command.
+        """
         if self._manual_rc is not None and now < self._manual_control_until:
             self.drone.send_rc_control(*self._manual_rc)
             return
@@ -673,6 +770,15 @@ class FaceFollowFlightController:
         return int(height)
 
     def _send_tracking_command(self, detection: FaceDetection, state: FaceTrackingState) -> None:
+        """Execute _send_tracking_command.
+
+        Args:
+            detection: Value passed to _send_tracking_command.
+            state: Value passed to _send_tracking_command.
+
+        Returns:
+            Result returned by _send_tracking_command.
+        """
         center_x, center_y = detection.center
         horizontal_target_x = state.frame_width * self.horizontal_target_ratio
         error_x = (center_x - horizontal_target_x) / (state.frame_width / 2)
@@ -685,6 +791,15 @@ class FaceFollowFlightController:
         self.drone.send_rc_control(0, 0, up_down, yaw)
 
     def _control_value(self, error: float, gain: float) -> int:
+        """Execute _control_value.
+
+        Args:
+            error: Value passed to _control_value.
+            gain: Value passed to _control_value.
+
+        Returns:
+            Result returned by _control_value.
+        """
         if abs(error) <= self.deadband:
             return 0
         value = int(error * gain)
@@ -695,10 +810,35 @@ class FaceFollowFlightController:
         return max(-self.max_speed, min(self.max_speed, value))
 
     def send_stop(self) -> None:
+        """Execute send_stop.
+
+        Returns:
+            Result returned by send_stop.
+        """
         self.drone.send_rc_control(0, 0, 0, 0)
 
     @classmethod
     def validate_render_mode(cls, mode: str) -> None:
+        """Validate a face-follow render mode.
+
+        Args:
+            mode: One of `annotated`, `overlay_only`, `white_boxes`,
+                `white_boxes_only`, or `white_boxes_and_overlay`.
+
+        Returns:
+            None.
+
+        Raises:
+            ValueError: If the render mode is unsupported.
+        """
+        """Execute validate_render_mode.
+
+        Args:
+            mode: Value passed to validate_render_mode.
+
+        Returns:
+            Result returned by validate_render_mode.
+        """
         if mode not in cls.RENDER_MODES:
             supported = ", ".join(sorted(cls.RENDER_MODES))
             raise ValueError(
@@ -707,6 +847,24 @@ class FaceFollowFlightController:
             )
 
     def render_frame(self, frame: Any, mode: str = "annotated", cv2_module=None) -> Any:
+        """Render face-tracking information onto a camera frame.
+
+        Args:
+            frame: Input RGB camera frame.
+            mode: `annotated` adds face boxes and HUD to the source frame;
+                `overlay_only` uses a black background with HUD only;
+                `white_boxes` adds white boxes to the source frame;
+                `white_boxes_only` uses a black background with white boxes;
+                `white_boxes_and_overlay` adds white boxes, HUD, and radar scan.
+            cv2_module: OpenCV-compatible module, or the default cv2 when omitted.
+
+        Returns:
+            Rendered RGB frame.
+
+        Raises:
+            ValueError: If `mode` is unsupported.
+            RuntimeError: If OpenCV is unavailable.
+        """
         """カメラ映像または顔認識レイヤーを描画する。
 
         ``annotated`` は既存の出力を維持する。``*_only`` は、OpenCVの
@@ -793,6 +951,15 @@ class FaceFollowFlightController:
         return self.annotate_frame(rendered, cv2_module=cv2_impl)
 
     def annotate_frame(self, frame: Any, cv2_module=None) -> Any:
+        """Execute annotate_frame.
+
+        Args:
+            frame: Value passed to annotate_frame.
+            cv2_module: Value passed to annotate_frame.
+
+        Returns:
+            Result returned by annotate_frame.
+        """
         cv2_impl = cv2 if cv2_module is None else cv2_module
         if cv2_impl is None:
             raise RuntimeError("OpenCV is required for face tracking annotations")
@@ -830,5 +997,13 @@ class FaceFollowFlightController:
         return annotated
 
     def _target_label(self, detection: FaceDetection) -> str:
+        """Execute _target_label.
+
+        Args:
+            detection: Value passed to _target_label.
+
+        Returns:
+            Result returned by _target_label.
+        """
         prefix = "Target" if detection.track_id == self._target_id else "Face"
         return f"{prefix} {detection.track_id}"

@@ -16,6 +16,11 @@ from .drone_controller import DroneController
 
 class TelloController(DroneController):
     def __init__(self):
+        """Execute __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         if Tello is None:
             raise ImportError("djitellopy is required to instantiate TelloController")
         self._tello = Tello()
@@ -30,15 +35,30 @@ class TelloController(DroneController):
 
     @property
     def state(self) -> DroneState:
+        """Execute state.
+
+        Returns:
+            Result returned by state.
+        """
         return self._state
 
     async def connect(self):
+        """Execute connect.
+
+        Returns:
+            Result returned by connect.
+        """
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, self._tello.connect)
         self._stop_event.clear()
         self._monitor_task = asyncio.create_task(self._monitor_state_loop())
 
     async def disconnect(self):
+        """Execute disconnect.
+
+        Returns:
+            Result returned by disconnect.
+        """
         self._stop_event.set()
         if self._monitor_task is not None:
             self._monitor_task.cancel()
@@ -55,18 +75,41 @@ class TelloController(DroneController):
             await loop.run_in_executor(None, self._tello.disconnect)
 
     async def takeoff(self):
+        """Execute takeoff.
+
+        Returns:
+            Result returned by takeoff.
+        """
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, self._tello.takeoff)
 
     async def land(self):
+        """Execute land.
+
+        Returns:
+            Result returned by land.
+        """
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, self._tello.land)
 
     async def emergency(self):
+        """Execute emergency.
+
+        Returns:
+            Result returned by emergency.
+        """
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, self._tello.emergency)
 
     async def flip(self, direction: str) -> None:
+        """Execute flip.
+
+        Args:
+            direction: Value passed to flip.
+
+        Returns:
+            Result returned by flip.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.flip, direction)
@@ -75,6 +118,14 @@ class TelloController(DroneController):
         self,
         distance: int,
     ):
+        """Execute move_up.
+
+        Args:
+            distance: Value passed to move_up.
+
+        Returns:
+            Result returned by move_up.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.move_up, distance)
@@ -83,6 +134,14 @@ class TelloController(DroneController):
         self,
         distance: int,
     ):
+        """Execute move_down.
+
+        Args:
+            distance: Value passed to move_down.
+
+        Returns:
+            Result returned by move_down.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.move_down, distance)
@@ -91,6 +150,14 @@ class TelloController(DroneController):
         self,
         distance: int,
     ):
+        """Execute move_left.
+
+        Args:
+            distance: Value passed to move_left.
+
+        Returns:
+            Result returned by move_left.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.move_left, distance)
@@ -99,6 +166,14 @@ class TelloController(DroneController):
         self,
         distance: int,
     ):
+        """Execute move_right.
+
+        Args:
+            distance: Value passed to move_right.
+
+        Returns:
+            Result returned by move_right.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.move_right, distance)
@@ -107,6 +182,14 @@ class TelloController(DroneController):
         self,
         distance: int,
     ):
+        """Execute move_forward.
+
+        Args:
+            distance: Value passed to move_forward.
+
+        Returns:
+            Result returned by move_forward.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.move_forward, distance)
@@ -115,6 +198,14 @@ class TelloController(DroneController):
         self,
         distance: int,
     ):
+        """Execute move_back.
+
+        Args:
+            distance: Value passed to move_back.
+
+        Returns:
+            Result returned by move_back.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.move_back, distance)
@@ -123,6 +214,14 @@ class TelloController(DroneController):
         self,
         angle: int,
     ):
+        """Execute rotate_clockwise.
+
+        Args:
+            angle: Value passed to rotate_clockwise.
+
+        Returns:
+            Result returned by rotate_clockwise.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.rotate_clockwise, angle)
@@ -131,6 +230,14 @@ class TelloController(DroneController):
         self,
         angle: int,
     ):
+        """Execute rotate_counter_clockwise.
+
+        Args:
+            angle: Value passed to rotate_counter_clockwise.
+
+        Returns:
+            Result returned by rotate_counter_clockwise.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.rotate_counter_clockwise, angle)
@@ -142,6 +249,17 @@ class TelloController(DroneController):
         z: int,
         speed: int,
     ):
+        """Execute go_xyz_speed.
+
+        Args:
+            x: Value passed to go_xyz_speed.
+            y: Value passed to go_xyz_speed.
+            z: Value passed to go_xyz_speed.
+            speed: Value passed to go_xyz_speed.
+
+        Returns:
+            Result returned by go_xyz_speed.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.go_xyz_speed, x, y, z, speed)
@@ -156,11 +274,30 @@ class TelloController(DroneController):
         z2: int,
         speed: int,
     ):
+        """Execute curve_xyz_speed.
+
+        Args:
+            x1: Value passed to curve_xyz_speed.
+            y1: Value passed to curve_xyz_speed.
+            z1: Value passed to curve_xyz_speed.
+            x2: Value passed to curve_xyz_speed.
+            y2: Value passed to curve_xyz_speed.
+            z2: Value passed to curve_xyz_speed.
+            speed: Value passed to curve_xyz_speed.
+
+        Returns:
+            Result returned by curve_xyz_speed.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.curve_xyz_speed, x1, y1, z1, x2, y2, z2, speed)
 
     async def pause(self) -> None:
+        """Execute pause.
+
+        Returns:
+            Result returned by pause.
+        """
         async with self._command_lock:
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(None, self._tello.send_rc_control, 0, 0, 0, 0)
@@ -174,6 +311,17 @@ class TelloController(DroneController):
         up_down: int,
         yaw: int,
     ):
+        """Execute send_rc_control.
+
+        Args:
+            left_right: Value passed to send_rc_control.
+            forward_back: Value passed to send_rc_control.
+            up_down: Value passed to send_rc_control.
+            yaw: Value passed to send_rc_control.
+
+        Returns:
+            Result returned by send_rc_control.
+        """
         if self._command_lock.locked():
             return
         self._tello.send_rc_control(left_right, forward_back, up_down, yaw)
@@ -215,6 +363,11 @@ class TelloController(DroneController):
         return self._latest_frame
 
     def get_video_frame_captured_at(self) -> Optional[float]:
+        """Execute get_video_frame_captured_at.
+
+        Returns:
+            Result returned by get_video_frame_captured_at.
+        """
         return self._latest_frame_captured_at
 
     async def _capture_frames(self) -> None:
@@ -245,6 +398,11 @@ class TelloController(DroneController):
             self._latest_frame_captured_at = None
 
     async def _monitor_state_loop(self):
+        """Execute _monitor_state_loop.
+
+        Returns:
+            Result returned by _monitor_state_loop.
+        """
         loop = asyncio.get_event_loop()
         while not self._stop_event.is_set():
             try:

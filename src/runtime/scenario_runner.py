@@ -10,15 +10,38 @@ from .scenario import Scenario, ScenarioStep
 
 class ShowProtocol:
     async def start(self) -> None:
+        """Execute start.
+
+        Returns:
+            Result returned by start.
+        """
         raise NotImplementedError
 
     async def run(self) -> None:
+        """Execute run.
+
+        Returns:
+            Result returned by run.
+        """
         raise NotImplementedError
 
     async def stop(self) -> None:
+        """Execute stop.
+
+        Returns:
+            Result returned by stop.
+        """
         raise NotImplementedError
 
     async def handle_key(self, key: str) -> None:
+        """Execute handle_key.
+
+        Args:
+            key: Value passed to handle_key.
+
+        Returns:
+            Result returned by handle_key.
+        """
         raise NotImplementedError(f"Show does not implement handle_key({key!r})")
 
 
@@ -48,6 +71,18 @@ class ScenarioRunner:
         on_pause: Optional[Callback] = None,
         
     ):
+        """Execute __init__.
+
+        Args:
+            scenario: Value passed to __init__.
+            show_factory: Value passed to __init__.
+            on_land: Value passed to __init__.
+            on_emergency: Value passed to __init__.
+            on_pause: Value passed to __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         self.scenario = scenario
         self.show_factory = show_factory
         self.on_land = on_land
@@ -69,10 +104,20 @@ class ScenarioRunner:
 
     @property
     def paused(self) -> bool:
+        """Execute paused.
+
+        Returns:
+            Result returned by paused.
+        """
         return self._paused
 
     @property
     def running(self) -> bool:
+        """Execute running.
+
+        Returns:
+            Result returned by running.
+        """
         return self._running
 
     async def send_command(
@@ -80,6 +125,15 @@ class ScenarioRunner:
         command: str,
         payload: ScenarioCommandPayload = None,
     ) -> None:
+        """Execute send_command.
+
+        Args:
+            command: Value passed to send_command.
+            payload: Value passed to send_command.
+
+        Returns:
+            Result returned by send_command.
+        """
         if (
             command == "show_key"
             and isinstance(payload, dict)
@@ -90,6 +144,14 @@ class ScenarioRunner:
         await self._command_queue.put((command, payload))
 
     async def send_key_event(self, key: str) -> None:
+        """Execute send_key_event.
+
+        Args:
+            key: Value passed to send_key_event.
+
+        Returns:
+            Result returned by send_key_event.
+        """
         show = self.current_show
         if show is None:
             return
@@ -98,6 +160,11 @@ class ScenarioRunner:
         )
 
     async def run(self) -> None:
+        """Execute run.
+
+        Returns:
+            Result returned by run.
+        """
         self._running = True
         while self._running:
             step = self.scenario.current_step
@@ -113,6 +180,14 @@ class ScenarioRunner:
             self.scenario.advance()
 
     async def _run_step(self, step: ScenarioStep) -> str:
+        """Execute _run_step.
+
+        Args:
+            step: Value passed to _run_step.
+
+        Returns:
+            Result returned by _run_step.
+        """
         self.current_show = self.show_factory(step.show_name)
         await self.current_show.start()
         media = getattr(self.current_show, "media", None)
@@ -131,6 +206,14 @@ class ScenarioRunner:
         return action
 
     async def _execute_show(self, step: ScenarioStep) -> str:
+        """Execute _execute_show.
+
+        Args:
+            step: Value passed to _execute_show.
+
+        Returns:
+            Result returned by _execute_show.
+        """
         show_task = asyncio.create_task(self.current_show.run())
         self._current_show_task = show_task
 
@@ -156,6 +239,14 @@ class ScenarioRunner:
             self._current_show_task = None
 
     async def _run_until_finished(self, show_task: asyncio.Task[None]) -> str:
+        """Execute _run_until_finished.
+
+        Args:
+            show_task: Value passed to _run_until_finished.
+
+        Returns:
+            Result returned by _run_until_finished.
+        """
         while self._running and not show_task.done():
             command, payload = await self._wait_for_command_or_show(show_task)
             if command is None:
@@ -198,6 +289,15 @@ class ScenarioRunner:
         show_task: asyncio.Task[None],
         seconds: Optional[float],
     ) -> str:
+        """Execute _run_with_duration.
+
+        Args:
+            show_task: Value passed to _run_with_duration.
+            seconds: Value passed to _run_with_duration.
+
+        Returns:
+            Result returned by _run_with_duration.
+        """
         if seconds is None:
             raise ValueError("duration transition requires seconds")
 
@@ -274,6 +374,14 @@ class ScenarioRunner:
         return "advance"
 
     async def _run_manual(self, show_task: asyncio.Task[None]) -> str:
+        """Execute _run_manual.
+
+        Args:
+            show_task: Value passed to _run_manual.
+
+        Returns:
+            Result returned by _run_manual.
+        """
         while self._running and not show_task.done():
             command, payload = await self._wait_for_command_or_show(show_task)
             if command is None:
@@ -315,6 +423,14 @@ class ScenarioRunner:
         self,
         show_task: asyncio.Task[None],
     ) -> Tuple[Optional[str], ScenarioCommandPayload]:
+        """Execute _wait_for_command_or_show.
+
+        Args:
+            show_task: Value passed to _wait_for_command_or_show.
+
+        Returns:
+            Result returned by _wait_for_command_or_show.
+        """
         if show_task.done():
             return None, None
 
@@ -349,6 +465,15 @@ class ScenarioRunner:
         command: str,
         payload: ScenarioCommandPayload,
     ) -> str:
+        """Execute _process_command.
+
+        Args:
+            command: Value passed to _process_command.
+            payload: Value passed to _process_command.
+
+        Returns:
+            Result returned by _process_command.
+        """
         if command == "show_key":
             if (
                 isinstance(payload, dict)
@@ -400,6 +525,11 @@ class ScenarioRunner:
         return "continue"
 
     async def _cancel_current_show_task(self) -> None:
+        """Execute _cancel_current_show_task.
+
+        Returns:
+            Result returned by _cancel_current_show_task.
+        """
         task = self._current_show_task
         if task is not None and not task.done():
             task.cancel()
@@ -407,6 +537,11 @@ class ScenarioRunner:
                 await task
 
     async def stop(self) -> None:
+        """Execute stop.
+
+        Returns:
+            Result returned by stop.
+        """
         self._running = False
         if self._current_show_task is not None:
             self._current_show_task.cancel()

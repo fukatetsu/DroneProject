@@ -20,15 +20,33 @@ def _normalize_angle(angle: float) -> float:
 
 class HoopAnalyzer(Analyzer):
     def __init__(self) -> None:
+        """Execute __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         self._state = HoopState()
         self._previous_yaw: Optional[float] = None
         self._previous_time: Optional[float] = None
 
     @property
     def state(self) -> HoopState:
+        """Execute state.
+
+        Returns:
+            Result returned by state.
+        """
         return self._state
 
     def update(self, imu_state: ImuState) -> None:
+        """Execute update.
+
+        Args:
+            imu_state: Value passed to update.
+
+        Returns:
+            Result returned by update.
+        """
         current_time = time.monotonic()
         rotation_speed = 0.0
         rotation_direction = RotationDirection.NONE

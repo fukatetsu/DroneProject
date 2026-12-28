@@ -15,10 +15,20 @@ class FaceDetection:
 
     @property
     def center(self) -> Tuple[float, float]:
+        """Execute center.
+
+        Returns:
+            Result returned by center.
+        """
         return self.x + self.width / 2, self.y + self.height / 2
 
     @property
     def area(self) -> int:
+        """Execute area.
+
+        Returns:
+            Result returned by area.
+        """
         return self.width * self.height
 
 

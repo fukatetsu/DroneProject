@@ -27,6 +27,15 @@ class KeyboardController:
         send_command: Callable[[str, Optional[dict]], Awaitable[None]],
         send_key_event: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> None:
+        """Execute __init__.
+
+        Args:
+            send_command: Value passed to __init__.
+            send_key_event: Value passed to __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         self._send_command = send_command
         self._send_key_event = send_key_event
         self._task: Optional[asyncio.Task[Any]] = None
@@ -34,12 +43,22 @@ class KeyboardController:
         self._jump_buffer: Optional[str] = None
 
     def start(self) -> None:
+        """Execute start.
+
+        Returns:
+            Result returned by start.
+        """
         if self._running:
             return
         self._running = True
         self._task = asyncio.create_task(self._input_loop())
 
     async def stop(self) -> None:
+        """Execute stop.
+
+        Returns:
+            Result returned by stop.
+        """
         self._running = False
         if self._task is not None:
             self._task.cancel()
@@ -48,6 +67,11 @@ class KeyboardController:
             self._task = None
 
     async def _input_loop(self) -> None:
+        """Execute _input_loop.
+
+        Returns:
+            Result returned by _input_loop.
+        """
         if not sys.stdin.isatty():
             print("Keyboard input requires an interactive console.")
             return
@@ -62,6 +86,11 @@ class KeyboardController:
             await self._posix_input_loop()
 
     async def _windows_input_loop(self) -> None:
+        """Execute _windows_input_loop.
+
+        Returns:
+            Result returned by _windows_input_loop.
+        """
         import msvcrt
 
         arrow_keys = {"H": "UP", "P": "DOWN", "K": "LEFT", "M": "RIGHT"}
@@ -84,6 +113,11 @@ class KeyboardController:
             await self._handle_key(key)
 
     async def _posix_input_loop(self) -> None:
+        """Execute _posix_input_loop.
+
+        Returns:
+            Result returned by _posix_input_loop.
+        """
         import select
         import termios
         import tty
@@ -109,6 +143,15 @@ class KeyboardController:
             termios.tcsetattr(file_descriptor, termios.TCSADRAIN, previous_settings)
 
     async def _read_posix_escape_sequence(self, stream: Any, select: Any) -> Optional[str]:
+        """Execute _read_posix_escape_sequence.
+
+        Args:
+            stream: Value passed to _read_posix_escape_sequence.
+            select: Value passed to _read_posix_escape_sequence.
+
+        Returns:
+            Result returned by _read_posix_escape_sequence.
+        """
         for expected in ("[",):
             deadline = asyncio.get_running_loop().time() + 0.05
             while self._running and asyncio.get_running_loop().time() < deadline:
@@ -135,6 +178,14 @@ class KeyboardController:
         return None
 
     async def _handle_key(self, key: str) -> None:
+        """Execute _handle_key.
+
+        Args:
+            key: Value passed to _handle_key.
+
+        Returns:
+            Result returned by _handle_key.
+        """
         if self._jump_buffer is not None:
             if key in {"\r", "\n"}:
                 show_id = self._jump_buffer.strip()

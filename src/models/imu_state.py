@@ -36,6 +36,14 @@ class ImuState:
 
     @classmethod
     def _normalize_angle_deg(cls, angle: float) -> float:
+        """Execute _normalize_angle_deg.
+
+        Args:
+            angle: Value passed to _normalize_angle_deg.
+
+        Returns:
+            Result returned by _normalize_angle_deg.
+        """
         remainder = math.fmod(angle + 180.0, 360.0)
         if remainder < 0:
             remainder += 360.0
@@ -49,6 +57,16 @@ class ImuState:
         accel_z: float,
     ) -> tuple[float, float]:
 
+        """Execute _accel_to_roll_pitch.
+
+        Args:
+            accel_x: Value passed to _accel_to_roll_pitch.
+            accel_y: Value passed to _accel_to_roll_pitch.
+            accel_z: Value passed to _accel_to_roll_pitch.
+
+        Returns:
+            Result returned by _accel_to_roll_pitch.
+        """
         roll = math.degrees(
             math.atan2(accel_y, accel_z)
         )
@@ -72,6 +90,18 @@ class ImuState:
         pitch: float,
     ) -> float:
 
+        """Execute _mag_to_yaw.
+
+        Args:
+            mag_x: Value passed to _mag_to_yaw.
+            mag_y: Value passed to _mag_to_yaw.
+            mag_z: Value passed to _mag_to_yaw.
+            roll: Value passed to _mag_to_yaw.
+            pitch: Value passed to _mag_to_yaw.
+
+        Returns:
+            Result returned by _mag_to_yaw.
+        """
         roll_rad = math.radians(roll)
         pitch_rad = math.radians(pitch)
 
@@ -108,6 +138,17 @@ class ImuState:
         alpha: float = 0.98,                        # ← 残す（未使用）
     ) -> "ImuState":
 
+        """Execute from_udp_datapoints.
+
+        Args:
+            data: Value passed to from_udp_datapoints.
+            previous_state: Value passed to from_udp_datapoints.
+            dt: Value passed to from_udp_datapoints.
+            alpha: Value passed to from_udp_datapoints.
+
+        Returns:
+            Result returned by from_udp_datapoints.
+        """
         if len(data) != 14:
             raise ValueError(
                 f"UDP IMU message must contain 14 values, got {len(data)}"
@@ -191,6 +232,17 @@ class ImuState:
         alpha: float = 0.98,
     ) -> "ImuState":
 
+        """Execute from_udp_message.
+
+        Args:
+            message: Value passed to from_udp_message.
+            previous_state: Value passed to from_udp_message.
+            dt: Value passed to from_udp_message.
+            alpha: Value passed to from_udp_message.
+
+        Returns:
+            Result returned by from_udp_message.
+        """
         cleaned = (
             message
             .replace(";\n", "")

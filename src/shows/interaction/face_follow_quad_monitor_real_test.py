@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import time
 from typing import Optional
 
@@ -61,6 +60,49 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         horizontal_target_ratio: float = 0.5,
         rng=None,
     ) -> None:
+        """4画面表示と顔追従テストShowを初期化する。
+
+        Args:
+            drone: 操作対象のDroneController。
+            analyzer: 顔検出・追跡に使う解析器。Noneの場合はstart()で生成する。
+            enable_output: MediaControllerの映像出力を有効にするか。
+            duration: 飛行・顔追従を実行する時間（秒）。
+            poll_interval: 顔解析とRC更新の間隔（秒）。
+            target_switch_interval: 自動ターゲット切り替えの基準間隔（秒）。
+            target_lost_grace: ターゲット消失時の猶予（秒）。
+            face_confirm_duration: 顔を追従対象として確定する時間（秒）。
+            search_start_delay: 探索を開始するまでの顔なし時間（秒）。
+            search_yaw_speed: 探索時の旋回速度。
+            search_vertical_speed: 探索時の上下移動速度。
+            search_yaw_interval: 旋回方向の切り替え間隔（秒）。
+            search_vertical_interval: 上下方向の切り替え間隔（秒）。
+            search_min_height: 探索時の最低高度（cm）。
+            search_max_height: 探索時の最高高度（cm）。
+            target_switch_pause: ターゲット切り替え前の停止時間（秒）。
+            target_switch_search_duration: ターゲット切り替え後の探索時間（秒）。
+            target_lost_search_duration: ターゲット消失後の探索時間（秒）。
+            target_switch_interval_range: 切り替え間隔のランダム範囲（秒）。
+            target_switch_pause_range: 切り替え前停止時間のランダム範囲（秒）。
+            target_switch_search_duration_range: 切り替え後探索時間のランダム範囲（秒）。
+            search_yaw_speed_range: 探索旋回速度のランダム範囲。
+            search_vertical_speed_range: 探索上下速度のランダム範囲。
+            search_yaw_interval_range: 旋回方向間隔のランダム範囲（秒）。
+            search_vertical_interval_range: 上下方向間隔のランダム範囲（秒）。
+            search_direction_pause: 探索方向切り替え前の停止時間（秒）。
+            search_direction_pause_range: 方向切り替え停止時間のランダム範囲（秒）。
+            deadband: 顔位置制御の不感帯。
+            min_control_speed: 不感帯外で適用する最低速度。
+            gain: 水平方向制御ゲイン。
+            yaw_gain: 旋回制御ゲイン。
+            vertical_target_ratio: 画面内の上下目標位置の割合。
+            max_speed: RC指令の最大速度。
+            horizontal_target_ratio: 画面内の左右目標位置の割合。
+            rng: ランダム値生成器。テスト時の再現性確保に使う。
+
+        Returns:
+            None。
+        """
+        """4画面表示テストShowの設定と顔追従コントローラを初期化する。"""
         super().__init__(drone, enable_output=enable_output)
         self._analyzer = analyzer
         self._duration = duration
@@ -111,6 +153,12 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         )
 
     async def start(self) -> None:
+        """顔解析器とカメラを開始する。
+
+        Returns:
+            None。
+        """
+        """顔認識器、カメラ表示、Showの実行状態を開始する。"""
         if self._analyzer is None:
             self._analyzer = FaceTrackingAnalyzer()
             self._controller._analyzer = self._analyzer
@@ -119,6 +167,15 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         self._running = True
 
     async def run(self) -> None:
+        """離陸後に飛行処理と4画面表示台本を実行する。
+
+        Returns:
+            None。
+
+        Raises:
+            RuntimeError: start()が呼ばれていない場合。
+        """
+        """離陸して高度を調整し、飛行処理と4画面表示処理を並行実行する。"""
         if not self._running:
             raise RuntimeError("FaceFollowQuadMonitorRealTestShow not started")
 
@@ -127,16 +184,19 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         self._flight_started = True
         await adjust_height(self.drone, target_height=60)
 
-        render_task = asyncio.create_task(self._run_render_script())
         try:
-            await self._run_flight_script()
+            # 画面台本の待機区間内で飛行制御も更新する。
+            await self._run_show_script()
         finally:
-            render_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await render_task
             self._controller.send_stop()
 
     async def stop(self) -> None:
+        """飛行制御とカメラ表示を停止し、飛行中なら着陸する。
+
+        Returns:
+            None。
+        """
+        """飛行制御を停止し、カメラ表示を終了して必要なら着陸する。"""
         self._running = False
         self._controller.send_stop()
         await self.media.disable_camera()
@@ -145,23 +205,27 @@ class FaceFollowQuadMonitorRealTestShow(Show):
             await self.drone.land()
 
     async def _manual(self, up_down: int = 0, yaw: int = 0) -> None:
+        """手動の上下移動または旋回指令を設定する。
+
+        Args:
+            up_down: 上昇・下降速度。正で上昇、負で下降する。
+            yaw: 旋回速度。正負で方向を指定する。
+
+        Returns:
+            None。
+        """
+        """キーボード操作による上下移動または旋回の手動制御を設定する。"""
         self._controller.set_manual_control(up_down=up_down, yaw=yaw)
 
-    async def _run_flight_script(self) -> None:
-        deadline = time.monotonic() + self._duration
-        while self._running and time.monotonic() < deadline:
-            now = time.monotonic()
-            try:
-                self._controller.update(
-                    self.drone.get_video_frame(),
-                    captured_at=self.drone.get_video_frame_captured_at(),
-                    now=now,
-                )
-            except VideoFrameUnavailable:
-                self._controller.send_stop()
-            await asyncio.sleep(self._poll_interval)
+    async def _run_show_script(self) -> None:
+        """4画面の表示モードを時系列で切り替える。
 
-    async def _run_render_script(self) -> None:
+        表示モードは `original`、`annotated`、`overlay_only`、`white_boxes`、
+        `white_boxes_only`、`white_boxes_and_overlay` を使い分ける。
+
+        Returns:
+            None。
+        """
         """4画面を段階的に有効化し、70秒で全画面を元映像へ戻す。"""
         # 0秒: 1台目だけドローン映像、残り3台は黒画面。
         await self._show_camera_mode(0, "original")
@@ -191,12 +255,53 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         await self.stop()
 
     async def _wait_for_render(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
+        """表示台本を指定時間だけ一時停止する。
+
+        Args:
+            seconds: 待機時間（秒）。
+
+        Returns:
+            None。
+        """
+        """表示台本の次の切り替えまで指定秒数だけ待機する。"""
+        deadline = time.monotonic() + seconds
+        while self._running and time.monotonic() < deadline:
+            now = time.monotonic()
+            try:
+                self._controller.update(
+                    self.drone.get_video_frame(),
+                    captured_at=self.drone.get_video_frame_captured_at(),
+                    now=now,
+                )
+            except VideoFrameUnavailable:
+                self._controller.send_stop()
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                await asyncio.sleep(min(self._poll_interval, remaining))
 
     def _frame_processor(self, mode: str):
+        """指定モードのフレーム処理関数を生成する。
+
+        Args:
+            mode: `annotated`、`overlay_only`、`white_boxes`、
+                `white_boxes_only`、`white_boxes_and_overlay` のいずれか。
+
+        Returns:
+            入力フレームを指定モードで描画するCallable。
+        """
+        """指定した描画モードで顔認識表示を生成するフレーム処理関数を返す。"""
         return lambda frame: self._controller.render_frame(frame, mode=mode)
 
     def _show_black_mode(self, display_id: int) -> None:
+        """指定モニタを黒画面に切り替える。
+
+        Args:
+            display_id: 0始まりの物理モニタ番号。
+
+        Returns:
+            None。
+        """
+        """指定モニタを黒画面に設定する。"""
         self.media.configure_display(
             display_id=display_id,
             fullscreen=True,
@@ -204,7 +309,29 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         )
         self.media.show_black(display_id=display_id)
 
-    async def _show_camera_mode(self, display_id: int, mode: str) -> None:
+    async def _show_camera_mode(
+        self,
+        display_id: int,
+        mode: str,
+        camera_delay_seconds: float = 0.0,
+    ) -> None:
+        """指定モニタにカメラ映像または顔認識描画を表示する。
+
+        Args:
+            display_id: 0始まりの物理モニタ番号。
+            mode: `original`は加工なし、`annotated`は顔枠とHUD付き、
+                `overlay_only`は黒背景にオーバーレイのみ、`white_boxes`は
+                元映像に白い検出枠、`white_boxes_only`は黒背景に白枠、
+                `white_boxes_and_overlay`は黒背景に白枠・HUD・レーダーを表示する。
+            camera_delay_seconds: このモニタへ表示するカメラ映像の遅延秒数。
+                既定値は0秒。
+
+        Returns:
+            None。
+
+        Raises:
+            ValueError: `mode`がサポート対象外の場合。
+        """
         """指定モニタへカメラ映像を表示する。
 
         Args:
@@ -219,6 +346,7 @@ class FaceFollowQuadMonitorRealTestShow(Show):
             display_id=display_id,
             fullscreen=True,
             fit_mode="contain",
+            camera_delay_seconds=camera_delay_seconds,
         )
         if mode == "original":
             self.media.show_camera(display_id=display_id)

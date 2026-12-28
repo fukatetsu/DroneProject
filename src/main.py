@@ -47,8 +47,26 @@ def register_builtin_shows(
     enable_output: bool = False,
 ) -> None:
 
+    """Execute register_builtin_shows.
+
+    Args:
+        hoop_analyzer: Value passed to register_builtin_shows.
+        face_analyzer: Value passed to register_builtin_shows.
+        enable_output: Value passed to register_builtin_shows.
+
+    Returns:
+        Result returned by register_builtin_shows.
+    """
     def iter_show_classes(base: type[Show]):
         # 実機テスト用など、既存Showを拡張したShowも登録対象にする。
+        """Execute iter_show_classes.
+
+        Args:
+            base: Value passed to iter_show_classes.
+
+        Returns:
+            Result returned by iter_show_classes.
+        """
         for cls in base.__subclasses__():
             yield cls
             yield from iter_show_classes(cls)
@@ -60,6 +78,14 @@ def register_builtin_shows(
             cls: type[Show] = cls,
         ):
 
+            """Execute _factory.
+
+            Args:
+                drone: Value passed to _factory.
+
+            Returns:
+                Result returned by _factory.
+            """
             kwargs = {}
 
             if cls.requires_analyzer:
@@ -88,6 +114,15 @@ def create_drone(
     use_mock: bool = False,
     require_real: bool = False,
 ) -> DroneController:
+    """Execute create_drone.
+
+    Args:
+        use_mock: Value passed to create_drone.
+        require_real: Value passed to create_drone.
+
+    Returns:
+        Result returned by create_drone.
+    """
     if use_mock:
         print("Starting with MockDroneController by request")
         return MockDroneController()
@@ -108,6 +143,11 @@ def create_drone(
 
 
 async def main() -> None:
+    """Execute main.
+
+    Returns:
+        Result returned by main.
+    """
     parser = argparse.ArgumentParser(description="Run demo scenario")
     parser.add_argument(
         "--scenario",
@@ -168,6 +208,11 @@ async def main() -> None:
 
         async def _feed_analyzer() -> None:
 
+            """Execute _feed_analyzer.
+
+            Returns:
+                Result returned by _feed_analyzer.
+            """
             last_state = None
 
             try:

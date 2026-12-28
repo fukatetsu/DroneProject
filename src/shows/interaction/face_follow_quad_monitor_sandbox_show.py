@@ -108,23 +108,35 @@ class FaceFollowQuadMonitorSandboxShow(Show):
         )
         self.media.show_black(display_id=display_id)
 
-    async def _show_camera_mode(self, display_id: int, mode: str) -> None:
+    async def _show_camera_mode(
+        self,
+        display_id: int,
+        mode: str,
+        camera_delay_seconds: Optional[float] = None,
+    ) -> None:
         """指定モニタへ元映像または顔認識表示を設定する。
 
         Args:
             display_id: 0から始まる物理モニタ番号。
             mode: `original`または顔認識用の描画モード。
+            camera_delay_seconds: 遅延秒数。Noneの場合はモニタ番号に応じて
+                0秒、1秒、2秒、3秒を自動設定する。
 
         各モニタには ``display_id * delay_step_seconds`` 秒の遅延を設定します。
         そのため、4画面では 0秒、1秒、2秒、3秒の映像遅延を同時に比較できます。
         """
         if mode != "original":
             FaceFollowFlightController.validate_render_mode(mode)
+        delay_seconds = (
+            display_id * self._delay_step_seconds
+            if camera_delay_seconds is None
+            else camera_delay_seconds
+        )
         self.media.configure_display(
             display_id=display_id,
             fullscreen=True,
             fit_mode="contain",
-            camera_delay_seconds=display_id * self._delay_step_seconds,
+            camera_delay_seconds=delay_seconds,
         )
         if mode == "original":
             self.media.show_camera(display_id=display_id)

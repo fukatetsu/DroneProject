@@ -16,6 +16,11 @@ from ...models.drone_state import DroneState
 
 class MockDroneController(DroneController):
     def __init__(self) -> None:
+        """Execute __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         self._state = DroneState(battery=100, height=0, speed_x=0, speed_y=0, speed_z=0, yaw=0, pitch=0, roll=0)
         self._command_lock = asyncio.Lock()
         self._connected = False
@@ -28,14 +33,29 @@ class MockDroneController(DroneController):
 
     @property
     def state(self) -> DroneState:
+        """Execute state.
+
+        Returns:
+            Result returned by state.
+        """
         return self._state
 
     async def connect(self) -> None:
+        """Execute connect.
+
+        Returns:
+            Result returned by connect.
+        """
         self._connected = True
         print("[MockDroneController] connect")
         self._simulation_task = asyncio.create_task(self._simulate_state())
 
     async def disconnect(self) -> None:
+        """Execute disconnect.
+
+        Returns:
+            Result returned by disconnect.
+        """
         self._connected = False
         if self._simulation_task is not None:
             self._simulation_task.cancel()
@@ -48,6 +68,11 @@ class MockDroneController(DroneController):
         print("[MockDroneController] disconnect")
 
     async def takeoff(self) -> None:
+        """Execute takeoff.
+
+        Returns:
+            Result returned by takeoff.
+        """
         print("[MockDroneController] takeoff")
         self._state = self._state.__class__(
             battery=self._state.battery,
@@ -62,6 +87,11 @@ class MockDroneController(DroneController):
         )
 
     async def land(self) -> None:
+        """Execute land.
+
+        Returns:
+            Result returned by land.
+        """
         print("[MockDroneController] land")
         self._state = self._state.__class__(
             battery=self._state.battery,
@@ -76,6 +106,11 @@ class MockDroneController(DroneController):
         )
 
     async def emergency(self) -> None:
+        """Execute emergency.
+
+        Returns:
+            Result returned by emergency.
+        """
         print("[MockDroneController] emergency")
         self._state = self._state.__class__(
             battery=self._state.battery,
@@ -90,41 +125,124 @@ class MockDroneController(DroneController):
         )
 
     async def flip(self, direction: str) -> None:
+        """Execute flip.
+
+        Args:
+            direction: Value passed to flip.
+
+        Returns:
+            Result returned by flip.
+        """
         print(f"[MockDroneController] flip({direction})")
 
     async def move_up(self, distance: int) -> None:
+        """Execute move_up.
+
+        Args:
+            distance: Value passed to move_up.
+
+        Returns:
+            Result returned by move_up.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] move_up({distance})")
 
     async def move_down(self, distance: int) -> None:
+        """Execute move_down.
+
+        Args:
+            distance: Value passed to move_down.
+
+        Returns:
+            Result returned by move_down.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] move_down({distance})")
 
     async def move_left(self, distance: int) -> None:
+        """Execute move_left.
+
+        Args:
+            distance: Value passed to move_left.
+
+        Returns:
+            Result returned by move_left.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] move_left({distance})")
 
     async def move_right(self, distance: int) -> None:
+        """Execute move_right.
+
+        Args:
+            distance: Value passed to move_right.
+
+        Returns:
+            Result returned by move_right.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] move_right({distance})")
 
     async def move_forward(self, distance: int) -> None:
+        """Execute move_forward.
+
+        Args:
+            distance: Value passed to move_forward.
+
+        Returns:
+            Result returned by move_forward.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] move_forward({distance})")
 
     async def move_back(self, distance: int) -> None:
+        """Execute move_back.
+
+        Args:
+            distance: Value passed to move_back.
+
+        Returns:
+            Result returned by move_back.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] move_back({distance})")
 
     async def rotate_clockwise(self, angle: int) -> None:
+        """Execute rotate_clockwise.
+
+        Args:
+            angle: Value passed to rotate_clockwise.
+
+        Returns:
+            Result returned by rotate_clockwise.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] rotate_clockwise({angle})")
 
     async def rotate_counter_clockwise(self, angle: int) -> None:
+        """Execute rotate_counter_clockwise.
+
+        Args:
+            angle: Value passed to rotate_counter_clockwise.
+
+        Returns:
+            Result returned by rotate_counter_clockwise.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] rotate_counter_clockwise({angle})")
 
     async def go_xyz_speed(self, x: int, y: int, z: int, speed: int) -> None:
+        """Execute go_xyz_speed.
+
+        Args:
+            x: Value passed to go_xyz_speed.
+            y: Value passed to go_xyz_speed.
+            z: Value passed to go_xyz_speed.
+            speed: Value passed to go_xyz_speed.
+
+        Returns:
+            Result returned by go_xyz_speed.
+        """
         async with self._command_lock:
             print(f"[MockDroneController] go_xyz_speed({x}, {y}, {z}, {speed})")
 
@@ -138,16 +256,40 @@ class MockDroneController(DroneController):
         z2: int,
         speed: int,
     ) -> None:
+        """Execute curve_xyz_speed.
+
+        Args:
+            x1: Value passed to curve_xyz_speed.
+            y1: Value passed to curve_xyz_speed.
+            z1: Value passed to curve_xyz_speed.
+            x2: Value passed to curve_xyz_speed.
+            y2: Value passed to curve_xyz_speed.
+            z2: Value passed to curve_xyz_speed.
+            speed: Value passed to curve_xyz_speed.
+
+        Returns:
+            Result returned by curve_xyz_speed.
+        """
         async with self._command_lock:
             print(
                 f"[MockDroneController] curve_xyz_speed({x1}, {y1}, {z1}, {x2}, {y2}, {z2}, {speed})"
             )
 
     async def pause(self) -> None:
+        """Execute pause.
+
+        Returns:
+            Result returned by pause.
+        """
         async with self._command_lock:
             print("[MockDroneController] pause  send_rc_control(0, 0, 0, 0)")
 
     async def _simulate_state(self) -> None:
+        """Execute _simulate_state.
+
+        Returns:
+            Result returned by _simulate_state.
+        """
         try:
             while self._connected:
                 if self._state.speed_z != 0:
@@ -169,6 +311,17 @@ class MockDroneController(DroneController):
             pass
 
     def send_rc_control(self, left_right: int, forward_back: int, up_down: int, yaw: int) -> None:
+        """Execute send_rc_control.
+
+        Args:
+            left_right: Value passed to send_rc_control.
+            forward_back: Value passed to send_rc_control.
+            up_down: Value passed to send_rc_control.
+            yaw: Value passed to send_rc_control.
+
+        Returns:
+            Result returned by send_rc_control.
+        """
         if self._command_lock.locked():
             return
         self._state = self._state.__class__(
@@ -185,6 +338,11 @@ class MockDroneController(DroneController):
         print(f"[MockDroneController] send_rc_control({left_right}, {forward_back}, {up_down}, {yaw})")
 
     def start_video_stream(self) -> None:
+        """Execute start_video_stream.
+
+        Returns:
+            Result returned by start_video_stream.
+        """
         if self._video_stream_active:
             return
         if cv2 is None:
@@ -204,6 +362,11 @@ class MockDroneController(DroneController):
         print("[MockDroneController] start_video_stream")
 
     def stop_video_stream(self) -> None:
+        """Execute stop_video_stream.
+
+        Returns:
+            Result returned by stop_video_stream.
+        """
         if not self._video_stream_active:
             return
         self._video_stream_active = False
@@ -222,6 +385,11 @@ class MockDroneController(DroneController):
         return self._latest_frame
 
     def get_video_frame_captured_at(self) -> Optional[float]:
+        """Execute get_video_frame_captured_at.
+
+        Returns:
+            Result returned by get_video_frame_captured_at.
+        """
         return self._latest_frame_captured_at
 
     def set_video_frame(self, frame) -> None:

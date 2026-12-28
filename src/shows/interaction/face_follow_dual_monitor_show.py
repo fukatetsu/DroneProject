@@ -167,13 +167,19 @@ class FaceFollowDualMonitorShow(Show):
     async def _wait_for_render(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
 
-    async def _show_camera_mode(self, display_id: int, mode: str) -> None:
+    async def _show_camera_mode(
+        self,
+        display_id: int,
+        mode: str,
+        camera_delay_seconds: float = 0.0,
+    ) -> None:
         if mode != "original":
             FaceFollowFlightController.validate_render_mode(mode)
         self.media.configure_display(
             display_id=display_id,
             fullscreen=True,
             fit_mode="contain",
+            camera_delay_seconds=camera_delay_seconds,
         )
         if mode == "original":
             self.media.show_camera(display_id=display_id)

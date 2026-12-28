@@ -66,6 +66,15 @@ class MediaController:
         enabled: bool = True,
     ) -> None:
 
+        """Execute __init__.
+
+        Args:
+            drone: Value passed to __init__.
+            enabled: Value passed to __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         self._drone = drone
         self._enabled = enabled
 
@@ -136,6 +145,14 @@ class MediaController:
         return None
 
     def _dispatch_window_key(self, key_code: int) -> None:
+        """Execute _dispatch_window_key.
+
+        Args:
+            key_code: Value passed to _dispatch_window_key.
+
+        Returns:
+            Result returned by _dispatch_window_key.
+        """
         if self._key_handler is None or key_code < 0:
             return
         key = self._normalize_window_key(key_code)
@@ -149,6 +166,11 @@ class MediaController:
 
     async def enable_camera(self) -> None:
 
+        """Execute enable_camera.
+
+        Returns:
+            Result returned by enable_camera.
+        """
         if not self._enabled:
             return
 
@@ -164,6 +186,11 @@ class MediaController:
 
     async def disable_camera(self) -> None:
 
+        """Execute disable_camera.
+
+        Returns:
+            Result returned by disable_camera.
+        """
         self._camera_enabled = False
 
         if self._camera_viewer is not None:
@@ -185,6 +212,11 @@ class MediaController:
 
 
     def is_camera_enabled(self) -> bool:
+        """Execute is_camera_enabled.
+
+        Returns:
+            Result returned by is_camera_enabled.
+        """
         return self._camera_enabled
 
 
@@ -195,6 +227,15 @@ class MediaController:
         processor: Optional[Callable[[Any], Any]] = None,
     ) -> None:
 
+        """Execute show_camera.
+
+        Args:
+            display_id: Value passed to show_camera.
+            processor: Value passed to show_camera.
+
+        Returns:
+            Result returned by show_camera.
+        """
         if not self._enabled:
             return
 
@@ -215,6 +256,15 @@ class MediaController:
         processor: Optional[Callable[[Any], Any]],
         display_id: int = 0,
     ) -> None:
+        """Execute set_camera_frame_processor.
+
+        Args:
+            processor: Value passed to set_camera_frame_processor.
+            display_id: Value passed to set_camera_frame_processor.
+
+        Returns:
+            Result returned by set_camera_frame_processor.
+        """
         output = self._get_or_create_output(display_id)
         if output is not None:
             output.camera_frame_processor = processor
@@ -222,6 +272,14 @@ class MediaController:
 
 
     async def shutdown(self, preserve_black: bool = False) -> None:
+        """Execute shutdown.
+
+        Args:
+            preserve_black: Value passed to shutdown.
+
+        Returns:
+            Result returned by shutdown.
+        """
         for output in list(self._outputs.values()):
             self._stop_video(output)
 
@@ -269,6 +327,11 @@ class MediaController:
             self._window_created = False
 
     def _pause_camera_viewer(self) -> None:
+        """Execute _pause_camera_viewer.
+
+        Returns:
+            Result returned by _pause_camera_viewer.
+        """
         if self._camera_viewer is not None:
             self._camera_viewer.pause()
 
@@ -280,6 +343,15 @@ class MediaController:
 
     def show_image(self, path: str, display_id: int = 0) -> None:
 
+        """Execute show_image.
+
+        Args:
+            path: Value passed to show_image.
+            display_id: Value passed to show_image.
+
+        Returns:
+            Result returned by show_image.
+        """
         if not self._enabled:
             return
 
@@ -320,6 +392,16 @@ class MediaController:
         display_id: int = 0,
     ) -> None:
 
+        """Execute play_video.
+
+        Args:
+            path: Value passed to play_video.
+            on_finished: Value passed to play_video.
+            display_id: Value passed to play_video.
+
+        Returns:
+            Result returned by play_video.
+        """
         if not self._enabled:
             return
 
@@ -349,6 +431,16 @@ class MediaController:
         on_finished: Optional[Callable[[], None]],
     ) -> None:
 
+        """Execute _video_loop.
+
+        Args:
+            output: Value passed to _video_loop.
+            path: Value passed to _video_loop.
+            on_finished: Value passed to _video_loop.
+
+        Returns:
+            Result returned by _video_loop.
+        """
         if cv2 is None:
             return
 
@@ -435,6 +527,14 @@ class MediaController:
 
 
     def stop_video(self, display_id: int = 0) -> None:
+        """Execute stop_video.
+
+        Args:
+            display_id: Value passed to stop_video.
+
+        Returns:
+            Result returned by stop_video.
+        """
         output = self._outputs.get(display_id)
         if output is not None:
             self._stop_video(output)
@@ -442,12 +542,28 @@ class MediaController:
 
 
     def is_playing_video(self, display_id: int = 0) -> bool:
+        """Execute is_playing_video.
+
+        Args:
+            display_id: Value passed to is_playing_video.
+
+        Returns:
+            Result returned by is_playing_video.
+        """
         output = self._outputs.get(display_id)
         return output.video_playing if output is not None else False
 
 
 
     def _stop_video(self, output: DisplayOutput):
+        """Execute _stop_video.
+
+        Args:
+            output: Value passed to _stop_video.
+
+        Returns:
+            Result returned by _stop_video.
+        """
         output.video_playing = False
 
         if output.video_task is not None:
@@ -466,6 +582,14 @@ class MediaController:
 
     def show_black(self, display_id: int = 0) -> None:
 
+        """Execute show_black.
+
+        Args:
+            display_id: Value passed to show_black.
+
+        Returns:
+            Result returned by show_black.
+        """
         if not self._enabled:
             return
 
@@ -478,6 +602,11 @@ class MediaController:
 
 
     async def _render_loop(self):
+        """Execute _render_loop.
+
+        Returns:
+            Result returned by _render_loop.
+        """
         try:
             while True:
                 for output in list(self._outputs.values()):
@@ -498,6 +627,14 @@ class MediaController:
 
 
     def _get_current_frame(self, output: Optional[DisplayOutput] = None):
+        """Execute _get_current_frame.
+
+        Args:
+            output: Value passed to _get_current_frame.
+
+        Returns:
+            Result returned by _get_current_frame.
+        """
         output = output or self._outputs.get(0)
         if output is None and getattr(self, "_display_mode", None) == "Camera":
             output = DisplayOutput(
@@ -540,6 +677,14 @@ class MediaController:
         frame: Any,
     ) -> None:
 
+        """Execute _display_frame.
+
+        Args:
+            frame: Value passed to _display_frame.
+
+        Returns:
+            Result returned by _display_frame.
+        """
         if cv2 is None:
             return
 
@@ -565,6 +710,18 @@ class MediaController:
         height: Optional[int] = None,
     ) -> None:
 
+        """Execute set_window.
+
+        Args:
+            monitor: Value passed to set_window.
+            x: Value passed to set_window.
+            y: Value passed to set_window.
+            width: Value passed to set_window.
+            height: Value passed to set_window.
+
+        Returns:
+            Result returned by set_window.
+        """
         if not self._enabled:
             return
 
@@ -618,6 +775,15 @@ class MediaController:
 
 
     def set_fullscreen(self, enabled: bool, display_id: int = 0) -> None:
+        """Execute set_fullscreen.
+
+        Args:
+            enabled: Value passed to set_fullscreen.
+            display_id: Value passed to set_fullscreen.
+
+        Returns:
+            Result returned by set_fullscreen.
+        """
         output = self._get_or_create_output(display_id)
         if output is None:
             return
@@ -635,6 +801,17 @@ class MediaController:
         fit_mode: str = "contain",
         camera_delay_seconds: float = 0.0,
     ) -> bool:
+        """Execute configure_display.
+
+        Args:
+            display_id: Value passed to configure_display.
+            fullscreen: Value passed to configure_display.
+            fit_mode: Value passed to configure_display.
+            camera_delay_seconds: Value passed to configure_display.
+
+        Returns:
+            Result returned by configure_display.
+        """
         if fit_mode not in {"contain", "cover"}:
             raise ValueError("fit_mode must be 'contain' or 'cover'")
         if camera_delay_seconds < 0:
@@ -674,6 +851,14 @@ class MediaController:
         return delayed_frame
 
     def _ensure_window(self, output: Optional[DisplayOutput] = None):
+        """Execute _ensure_window.
+
+        Args:
+            output: Value passed to _ensure_window.
+
+        Returns:
+            Result returned by _ensure_window.
+        """
         output = output or self._render_output or self._outputs.get(0)
         if output is None or cv2 is None or output.window_created:
             return
@@ -683,6 +868,14 @@ class MediaController:
             self._window_created = True
 
     def _apply_monitor_window(self, output: DisplayOutput) -> None:
+        """Execute _apply_monitor_window.
+
+        Args:
+            output: Value passed to _apply_monitor_window.
+
+        Returns:
+            Result returned by _apply_monitor_window.
+        """
         if cv2 is None or not output.window_created:
             return
         monitor = self._get_monitor(output.monitor_index)
@@ -700,6 +893,15 @@ class MediaController:
             )
 
     def _fit_frame(self, frame: Any, output: DisplayOutput) -> Any:
+        """Execute _fit_frame.
+
+        Args:
+            frame: Value passed to _fit_frame.
+            output: Value passed to _fit_frame.
+
+        Returns:
+            Result returned by _fit_frame.
+        """
         if cv2 is None or np is None or frame is None:
             return frame
         monitor = self._get_monitor(output.monitor_index)
@@ -726,6 +928,14 @@ class MediaController:
         return canvas
 
     def _get_monitor(self, display_id: int):
+        """Execute _get_monitor.
+
+        Args:
+            display_id: Value passed to _get_monitor.
+
+        Returns:
+            Result returned by _get_monitor.
+        """
         try:
             monitors = get_monitors()
         except Exception as exc:
@@ -737,6 +947,14 @@ class MediaController:
         return monitors[display_id]
 
     def _get_or_create_output(self, display_id: int) -> Optional[DisplayOutput]:
+        """Execute _get_or_create_output.
+
+        Args:
+            display_id: Value passed to _get_or_create_output.
+
+        Returns:
+            Result returned by _get_or_create_output.
+        """
         if not isinstance(display_id, int) or display_id < 0:
             print(f"[MediaController] Invalid display id: {display_id}")
             return None
@@ -754,6 +972,14 @@ class MediaController:
         return output
 
     def _has_camera_output(self, except_display_id: Optional[int] = None) -> bool:
+        """Execute _has_camera_output.
+
+        Args:
+            except_display_id: Value passed to _has_camera_output.
+
+        Returns:
+            Result returned by _has_camera_output.
+        """
         return any(
             output.display_mode == "Camera" and output.display_id != except_display_id
             for output in self._outputs.values()
@@ -763,6 +989,11 @@ class MediaController:
 
     def _ensure_render_loop(self):
 
+        """Execute _ensure_render_loop.
+
+        Returns:
+            Result returned by _ensure_render_loop.
+        """
         if (
             self._render_task is not None
             and not self._render_task.done()
@@ -791,6 +1022,16 @@ class MediaController:
         on_finished: Optional[Callable[[], None]] = None,
     ) -> None:
 
+        """Execute play_bgm.
+
+        Args:
+            path: Value passed to play_bgm.
+            loop: Value passed to play_bgm.
+            on_finished: Value passed to play_bgm.
+
+        Returns:
+            Result returned by play_bgm.
+        """
         if not self._enabled:
             self._invoke_callback(on_finished)
             return
@@ -817,6 +1058,11 @@ class MediaController:
 
             async def _wait():
 
+                """Execute _wait.
+
+                Returns:
+                    Result returned by _wait.
+                """
                 while pygame.mixer.music.get_busy():
                     await asyncio.sleep(0.05)
 
@@ -830,6 +1076,11 @@ class MediaController:
 
     def stop_bgm(self) -> None:
 
+        """Execute stop_bgm.
+
+        Returns:
+            Result returned by stop_bgm.
+        """
         pygame.mixer.music.stop()
 
 
@@ -840,6 +1091,15 @@ class MediaController:
         on_finished: Optional[Callable[[], None]] = None,
     ) -> None:
 
+        """Execute play_se.
+
+        Args:
+            path: Value passed to play_se.
+            on_finished: Value passed to play_se.
+
+        Returns:
+            Result returned by play_se.
+        """
         if not self._enabled:
             self._invoke_callback(on_finished)
             return
@@ -873,6 +1133,11 @@ class MediaController:
 
             async def _wait():
 
+                """Execute _wait.
+
+                Returns:
+                    Result returned by _wait.
+                """
                 while channel.get_busy():
                     await asyncio.sleep(0.02)
 
@@ -886,6 +1151,11 @@ class MediaController:
 
     def stop_all_audio(self) -> None:
 
+        """Execute stop_all_audio.
+
+        Returns:
+            Result returned by stop_all_audio.
+        """
         pygame.mixer.music.stop()
         pygame.mixer.stop()
 
@@ -896,6 +1166,14 @@ class MediaController:
         volume: int,
     ) -> None:
 
+        """Execute set_master_volume.
+
+        Args:
+            volume: Value passed to set_master_volume.
+
+        Returns:
+            Result returned by set_master_volume.
+        """
         self._master_volume = self._clamp_volume(volume)
 
         pygame.mixer.music.set_volume(
@@ -911,6 +1189,14 @@ class MediaController:
         volume: int,
     ) -> None:
 
+        """Execute set_bgm_volume.
+
+        Args:
+            volume: Value passed to set_bgm_volume.
+
+        Returns:
+            Result returned by set_bgm_volume.
+        """
         self._bgm_volume = self._clamp_volume(volume)
 
         pygame.mixer.music.set_volume(
@@ -926,6 +1212,14 @@ class MediaController:
         volume: int,
     ) -> None:
 
+        """Execute set_se_volume.
+
+        Args:
+            volume: Value passed to set_se_volume.
+
+        Returns:
+            Result returned by set_se_volume.
+        """
         self._se_volume = self._clamp_volume(volume)
 
     def _apply_bgm_volume(self, volume: float) -> None:
@@ -1026,6 +1320,14 @@ class MediaController:
         enabled: bool,
     ):
 
+        """Execute set_enabled.
+
+        Args:
+            enabled: Value passed to set_enabled.
+
+        Returns:
+            Result returned by set_enabled.
+        """
         self._enabled = enabled
 
         if not enabled:
@@ -1036,6 +1338,11 @@ class MediaController:
 
     def _create_black_frame(self):
 
+        """Execute _create_black_frame.
+
+        Returns:
+            Result returned by _create_black_frame.
+        """
         if np is None:
             return None
 
@@ -1051,6 +1358,14 @@ class MediaController:
         path: Path,
     ):
 
+        """Execute _load_image_frame.
+
+        Args:
+            path: Value passed to _load_image_frame.
+
+        Returns:
+            Result returned by _load_image_frame.
+        """
         if Image is None or np is None:
             return None
 
@@ -1078,6 +1393,15 @@ class MediaController:
         asset_type: str,
     ) -> Path:
 
+        """Execute _resolve_asset_path.
+
+        Args:
+            path: Value passed to _resolve_asset_path.
+            asset_type: Value passed to _resolve_asset_path.
+
+        Returns:
+            Result returned by _resolve_asset_path.
+        """
         return (
             self._root_dir
             / "assets"
@@ -1089,6 +1413,11 @@ class MediaController:
 
     def _resolve_project_root(self):
 
+        """Execute _resolve_project_root.
+
+        Returns:
+            Result returned by _resolve_project_root.
+        """
         return Path(__file__).resolve().parents[2]
 
 
@@ -1098,6 +1427,14 @@ class MediaController:
         callback,
     ):
 
+        """Execute _invoke_callback.
+
+        Args:
+            callback: Value passed to _invoke_callback.
+
+        Returns:
+            Result returned by _invoke_callback.
+        """
         if inspect.iscoroutinefunction(callback):
 
             try:
@@ -1122,6 +1459,14 @@ class MediaController:
         volume: int,
     ):
 
+        """Execute _clamp_volume.
+
+        Args:
+            volume: Value passed to _clamp_volume.
+
+        Returns:
+            Result returned by _clamp_volume.
+        """
         return max(
             0,
             min(

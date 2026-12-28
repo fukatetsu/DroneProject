@@ -18,6 +18,14 @@ class CameraViewer:
     """
 
     def __init__(self, drone: DroneController) -> None:
+        """Execute __init__.
+
+        Args:
+            drone: Value passed to __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         self._drone = drone
         self._running = False
         self._paused = False
@@ -55,12 +63,22 @@ class CameraViewer:
             return None
 
     def pause(self) -> None:
+        """Execute pause.
+
+        Returns:
+            Result returned by pause.
+        """
         if not self._running or self._paused:
             return
         self._release_stream()
         self._paused = True
 
     def resume(self) -> None:
+        """Execute resume.
+
+        Returns:
+            Result returned by resume.
+        """
         if not self._running or not self._paused:
             return
         self._acquire_stream()
@@ -85,6 +103,11 @@ class CameraViewer:
         return self._running
 
     def _acquire_stream(self) -> None:
+        """Execute _acquire_stream.
+
+        Returns:
+            Result returned by _acquire_stream.
+        """
         if self._stream_acquired:
             return
         acquire = getattr(self._drone, "acquire_video_stream", None)
@@ -95,6 +118,11 @@ class CameraViewer:
         self._stream_acquired = True
 
     def _release_stream(self) -> None:
+        """Execute _release_stream.
+
+        Returns:
+            Result returned by _release_stream.
+        """
         if not self._stream_acquired:
             return
         release = getattr(self._drone, "release_video_stream", None)

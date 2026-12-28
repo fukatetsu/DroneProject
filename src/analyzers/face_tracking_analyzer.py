@@ -31,6 +31,17 @@ class FaceTrackingAnalyzer:
         max_missed_frames: int = 5,
         match_distance_ratio: float = 1.5,
     ) -> None:
+        """Execute __init__.
+
+        Args:
+            detector: Value passed to __init__.
+            max_frame_age: Value passed to __init__.
+            max_missed_frames: Value passed to __init__.
+            match_distance_ratio: Value passed to __init__.
+
+        Returns:
+            Result returned by __init__.
+        """
         if max_frame_age <= 0 or max_missed_frames < 0 or match_distance_ratio <= 0:
             raise ValueError("Frame and tracking limits must be positive")
         self._detector = detector
@@ -55,6 +66,16 @@ class FaceTrackingAnalyzer:
         captured_at: Optional[float] = None,
         now: Optional[float] = None,
     ) -> FaceTrackingState:
+        """Execute analyze.
+
+        Args:
+            frame: Value passed to analyze.
+            captured_at: Value passed to analyze.
+            now: Value passed to analyze.
+
+        Returns:
+            Result returned by analyze.
+        """
         if frame is None:
             raise VideoFrameUnavailable("No video frame is available")
 
@@ -85,6 +106,14 @@ class FaceTrackingAnalyzer:
         )
 
     def _normalize_box(self, box: Sequence[float]) -> FaceBox:
+        """Execute _normalize_box.
+
+        Args:
+            box: Value passed to _normalize_box.
+
+        Returns:
+            Result returned by _normalize_box.
+        """
         if len(box) not in (4, 5):
             raise ValueError("Face detector boxes must contain x, y, width, height[, confidence]")
         x, y, width, height = (int(value) for value in box[:4])
@@ -94,6 +123,14 @@ class FaceTrackingAnalyzer:
         return x, y, width, height, confidence
 
     def _assign_tracks(self, boxes: Sequence[FaceBox]) -> List[FaceDetection]:
+        """Execute _assign_tracks.
+
+        Args:
+            boxes: Value passed to _assign_tracks.
+
+        Returns:
+            Result returned by _assign_tracks.
+        """
         pairs = []
         for index, box in enumerate(boxes):
             x, y, width, height, _ = box
@@ -138,6 +175,14 @@ class FaceTrackingAnalyzer:
         return detections
 
     def _detect_faces(self, frame: Any) -> Sequence[FaceBox]:
+        """Execute _detect_faces.
+
+        Args:
+            frame: Value passed to _detect_faces.
+
+        Returns:
+            Result returned by _detect_faces.
+        """
         if cv2 is None or self._face_cascade is None:
             raise RuntimeError("OpenCV face detector is not initialized")
         gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
@@ -150,6 +195,14 @@ class FaceTrackingAnalyzer:
         return [(int(x), int(y), int(width), int(height), 1.0) for x, y, width, height in rectangles]
 
     def _load_cascade(self, cascade_path: Path):
+        """Execute _load_cascade.
+
+        Args:
+            cascade_path: Value passed to _load_cascade.
+
+        Returns:
+            Result returned by _load_cascade.
+        """
         if cv2 is None:
             raise RuntimeError("OpenCV is required for face detection")
         if not cascade_path.is_file():
