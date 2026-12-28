@@ -45,6 +45,18 @@ class FaceFollowFlightController:
         search_vertical_interval: float = 3.0,
         search_min_height: int = 80,
         search_max_height: int = 150,
+        target_switch_pause: float = 0.0,
+        target_switch_search_duration: float = 0.0,
+        target_lost_search_duration: float = 0.0,
+        target_switch_interval_range: Optional[Tuple[float, float]] = None,
+        target_switch_pause_range: Optional[Tuple[float, float]] = None,
+        target_switch_search_duration_range: Optional[Tuple[float, float]] = None,
+        search_yaw_speed_range: Optional[Tuple[int, int]] = None,
+        search_vertical_speed_range: Optional[Tuple[int, int]] = None,
+        search_yaw_interval_range: Optional[Tuple[float, float]] = None,
+        search_vertical_interval_range: Optional[Tuple[float, float]] = None,
+        search_direction_pause: float = 0.0,
+        search_direction_pause_range: Optional[Tuple[float, float]] = None,
         deadband: float = 0.08,
         min_control_speed: int = 0,
         gain: float = 50.0,
@@ -104,6 +116,10 @@ class FaceFollowFlightController:
             or search_vertical_interval <= 0
             or search_min_height < 0
             or search_max_height <= search_min_height
+            or target_switch_pause < 0
+            or target_switch_search_duration < 0
+            or target_lost_search_duration < 0
+            or search_direction_pause < 0
             or deadband < 0
             or not 0 <= min_control_speed <= 100
             or gain < 0
@@ -118,6 +134,27 @@ class FaceFollowFlightController:
         if min_control_speed > max_speed:
             raise ValueError("min_control_speed must not exceed max_speed")
 
+        self._validate_range(target_switch_interval_range, "target_switch_interval_range")
+        self._validate_range(target_switch_pause_range, "target_switch_pause_range")
+        self._validate_range(
+            target_switch_search_duration_range,
+            "target_switch_search_duration_range",
+        )
+        self._validate_range(search_yaw_speed_range, "search_yaw_speed_range")
+        self._validate_range(
+            search_vertical_speed_range,
+            "search_vertical_speed_range",
+        )
+        self._validate_range(search_yaw_interval_range, "search_yaw_interval_range")
+        self._validate_range(
+            search_vertical_interval_range,
+            "search_vertical_interval_range",
+        )
+        self._validate_range(
+            search_direction_pause_range,
+            "search_direction_pause_range",
+        )
+
         self.drone = drone
         self._analyzer = analyzer
         self.target_switch_interval = target_switch_interval
@@ -130,6 +167,42 @@ class FaceFollowFlightController:
         self.search_vertical_interval = search_vertical_interval
         self.search_min_height = search_min_height
         self.search_max_height = search_max_height
+        self.target_switch_pause = target_switch_pause
+        self.target_switch_search_duration = target_switch_search_duration
+        self.target_lost_search_duration = target_lost_search_duration
+        self.target_switch_interval_range = target_switch_interval_range or (
+            target_switch_interval,
+            target_switch_interval,
+        )
+        self.target_switch_pause_range = target_switch_pause_range or (
+            target_switch_pause,
+            target_switch_pause,
+        )
+        self.target_switch_search_duration_range = (
+            target_switch_search_duration_range
+            or (target_switch_search_duration, target_switch_search_duration)
+        )
+        self.search_yaw_speed_range = search_yaw_speed_range or (
+            self.search_yaw_speed,
+            self.search_yaw_speed,
+        )
+        self.search_vertical_speed_range = search_vertical_speed_range or (
+            self.search_vertical_speed,
+            self.search_vertical_speed,
+        )
+        self.search_yaw_interval_range = search_yaw_interval_range or (
+            search_yaw_interval,
+            search_yaw_interval,
+        )
+        self.search_vertical_interval_range = search_vertical_interval_range or (
+            search_vertical_interval,
+            search_vertical_interval,
+        )
+        self.search_direction_pause = search_direction_pause
+        self.search_direction_pause_range = search_direction_pause_range or (
+            search_direction_pause,
+            search_direction_pause,
+        )
         self.deadband = deadband
         self.min_control_speed = int(min_control_speed)
         self.gain = gain
@@ -142,12 +215,73 @@ class FaceFollowFlightController:
         self._target_id: Optional[int] = None
         self._blocked_target_id: Optional[int] = None
         self._target_selected_at = 0.0
+        self._target_switch_interval_current = target_switch_interval
         self._target_lost_at: Optional[float] = None
         self._no_face_since: Optional[float] = None
         self._face_seen_since: Optional[float] = None
         self._search_started_at: Optional[float] = None
+        self._target_switch_started_at: Optional[float] = None
+        self._target_switch_from_id: Optional[int] = None
+        self._target_switch_pause_current = target_switch_pause
+        self._target_switch_search_duration_current = target_switch_search_duration
+        self._target_lost_search_started_at: Optional[float] = None
+        self._search_yaw_speed_current = self.search_yaw_speed
+        self._search_vertical_speed_current = self.search_vertical_speed
+        self._search_yaw_interval_current = self.search_yaw_interval
+        self._search_vertical_interval_current = self.search_vertical_interval
+        self._search_direction_pause_current = search_direction_pause
+        self._search_direction_pause_until: Optional[float] = None
+        self._search_pending_yaw_flip = False
+        self._search_pending_vertical_flip = False
+        self._search_yaw_direction = 1
+        self._search_vertical_direction = 1
+        self._search_next_yaw_switch_at: Optional[float] = None
+        self._search_next_vertical_switch_at: Optional[float] = None
         self._manual_rc: Optional[Tuple[int, int, int, int]] = None
         self._manual_control_until = 0.0
+
+    @staticmethod
+    def _validate_range(value, name: str) -> None:
+        if value is None:
+            return
+        if len(value) != 2 or value[0] < 0 or value[1] < value[0]:
+            raise ValueError(f"Invalid {name}")
+
+    def _sample_range(self, value: Tuple[float, float], integer: bool = False):
+        if value[0] == value[1]:
+            return int(value[0]) if integer else value[0]
+        sampled = self._rng.uniform(value[0], value[1])
+        return int(round(sampled)) if integer else sampled
+
+    def _sample_search_motion(self) -> None:
+        self._search_yaw_speed_current = self._sample_range(
+            self.search_yaw_speed_range,
+            integer=True,
+        )
+        self._search_vertical_speed_current = self._sample_range(
+            self.search_vertical_speed_range,
+            integer=True,
+        )
+        self._search_yaw_interval_current = self._sample_range(
+            self.search_yaw_interval_range,
+        )
+        self._search_vertical_interval_current = self._sample_range(
+            self.search_vertical_interval_range,
+        )
+        self._search_direction_pause_current = self._sample_range(
+            self.search_direction_pause_range,
+        )
+        self._search_direction_pause_until = None
+        self._search_pending_yaw_flip = False
+        self._search_pending_vertical_flip = False
+        self._search_yaw_direction = 1
+        self._search_vertical_direction = 1
+        self._search_next_yaw_switch_at = (
+            self._search_started_at + self._search_yaw_interval_current
+        )
+        self._search_next_vertical_switch_at = (
+            self._search_started_at + self._search_vertical_interval_current
+        )
 
     @property
     def analyzer(self) -> Optional[FaceTrackingAnalyzer]:
@@ -169,6 +303,16 @@ class FaceFollowFlightController:
         self._no_face_since = None
         self._face_seen_since = None
         self._search_started_at = None
+        self._target_switch_started_at = None
+        self._target_switch_from_id = None
+        self._target_switch_interval_current = self.target_switch_interval
+        self._target_lost_search_started_at = None
+        self._search_started_at = None
+        self._search_direction_pause_until = None
+        self._search_pending_yaw_flip = False
+        self._search_pending_vertical_flip = False
+        self._search_next_yaw_switch_at = None
+        self._search_next_vertical_switch_at = None
         self._manual_rc = None
         self._manual_control_until = 0.0
 
@@ -196,6 +340,17 @@ class FaceFollowFlightController:
         else:
             # 単発の顔検出は誤認識の可能性があるため、対象選択に使わない。
             detection = None
+            if self._target_id is not None and not state.detections:
+                if self._target_lost_at is None:
+                    self._target_lost_at = current_time
+                if current_time - self._target_lost_at >= self.target_lost_grace:
+                    if self.target_lost_search_duration > 0:
+                        if self._target_lost_search_started_at is None:
+                            self._target_lost_search_started_at = current_time
+                            self._target_id = None
+                    else:
+                        self._target_id = None
+                        self._target_lost_at = None
 
         if detection is not None:
             self._no_face_since = None
@@ -222,6 +377,42 @@ class FaceFollowFlightController:
         candidates = self._numbered_candidates(state)
         by_id = {face.track_id: face for face in candidates}
 
+        if self._target_lost_search_started_at is not None:
+            if (
+                now - self._target_lost_search_started_at
+                < self.target_lost_search_duration
+            ):
+                return None
+            self._target_lost_search_started_at = None
+
+        if self._target_switch_started_at is not None:
+            elapsed = now - self._target_switch_started_at
+            switch_duration = (
+                self._target_switch_pause_current
+                + self._target_switch_search_duration_current
+            )
+            if elapsed < switch_duration:
+                return None
+            previous_id = self._target_switch_from_id
+            self._target_switch_started_at = None
+            self._target_switch_from_id = None
+            alternatives = [
+                face for face in candidates if face.track_id != previous_id
+            ]
+            if not alternatives:
+                self._blocked_target_id = previous_id
+                self._target_id = None
+                self._target_lost_at = now
+                return None
+            selected = self._rng.choice(alternatives)
+            self._target_id = selected.track_id
+            self._target_selected_at = now
+            self._target_switch_interval_current = self._sample_range(
+                self.target_switch_interval_range,
+            )
+            self._target_lost_at = None
+            return selected
+
         # 対象を一定時間追従した後、代替対象がなければ同じ顔を永続的に
         # 追い続けず、探索へ戻す。対象が画面から消えれば再び選択を許可する。
         if (
@@ -238,14 +429,32 @@ class FaceFollowFlightController:
             by_id = {face.track_id: face for face in candidates}
 
         if self._target_id in by_id:
-            if now - self._target_selected_at >= self.target_switch_interval:
+            if now - self._target_selected_at >= self._target_switch_interval_current:
                 alternatives = [
                     face for face in candidates if face.track_id != self._target_id
                 ]
+                if alternatives and (
+                    self.target_switch_pause_range[1] > 0
+                    or self.target_switch_search_duration_range[1] > 0
+                ):
+                    self._target_switch_started_at = now
+                    self._target_switch_from_id = self._target_id
+                    self._target_switch_pause_current = self._sample_range(
+                        self.target_switch_pause_range,
+                    )
+                    self._target_switch_search_duration_current = self._sample_range(
+                        self.target_switch_search_duration_range,
+                    )
+                    self._target_id = None
+                    self._target_lost_at = None
+                    return None
                 if alternatives:
                     selected = self._rng.choice(alternatives)
                     self._target_id = selected.track_id
                     self._target_selected_at = now
+                    self._target_switch_interval_current = self._sample_range(
+                        self.target_switch_interval_range,
+                    )
                 else:
                     self._blocked_target_id = self._target_id
                     self._target_id = None
@@ -259,6 +468,16 @@ class FaceFollowFlightController:
                 self._target_lost_at = now
             if now - self._target_lost_at < self.target_lost_grace:
                 return None
+            if self.target_lost_search_duration > 0:
+                if self._target_lost_search_started_at is None:
+                    self._target_lost_search_started_at = now
+                    self._target_id = None
+                if (
+                    now - self._target_lost_search_started_at
+                    < self.target_lost_search_duration
+                ):
+                    return None
+                self._target_lost_search_started_at = None
 
         if not candidates:
             self._target_id = None
@@ -268,7 +487,11 @@ class FaceFollowFlightController:
         selected = self._rng.choice(candidates)
         self._target_id = selected.track_id
         self._target_selected_at = now
+        self._target_switch_interval_current = self._sample_range(
+            self.target_switch_interval_range,
+        )
         self._target_lost_at = None
+        self._target_lost_search_started_at = None
         return selected
 
     @staticmethod
@@ -301,6 +524,16 @@ class FaceFollowFlightController:
             self.drone.send_rc_control(*self._manual_rc)
             return
         self._manual_rc = None
+        if self._target_switch_started_at is not None:
+            elapsed = now - self._target_switch_started_at
+            if elapsed < self._target_switch_pause_current:
+                self.send_stop()
+            else:
+                self._send_search_command(now)
+            return
+        if self._target_lost_search_started_at is not None:
+            self._send_search_command(now)
+            return
         if detection is None:
             if self._should_search(now):
                 self._send_search_command(now)
@@ -320,11 +553,105 @@ class FaceFollowFlightController:
         """高度を上下させながら左右を旋回する探索指令を送る。"""
         if self._search_started_at is None:
             self._search_started_at = now
-        elapsed = now - self._search_started_at
-        yaw_phase = int(elapsed / self.search_yaw_interval) % 2
-        vertical_phase = int(elapsed / self.search_vertical_interval) % 2
-        yaw = self.search_yaw_speed * (1 if yaw_phase == 0 else -1)
-        up_down = self.search_vertical_speed * (1 if vertical_phase == 0 else -1)
+            self._sample_search_motion()
+
+        if self._search_direction_pause_until is not None:
+            if now < self._search_direction_pause_until:
+                # 停止中にもう一方の軸の反転時刻が来ても、別の停止を作らず
+                # 現在の停止区間へまとめる。
+                if (
+                    self._search_next_yaw_switch_at is not None
+                    and now >= self._search_next_yaw_switch_at
+                ):
+                    self._search_pending_yaw_flip = True
+                    self._search_next_yaw_switch_at = (
+                        self._search_direction_pause_until
+                        + self._search_yaw_interval_current
+                    )
+                if (
+                    self._search_next_vertical_switch_at is not None
+                    and now >= self._search_next_vertical_switch_at
+                ):
+                    self._search_pending_vertical_flip = True
+                    self._search_next_vertical_switch_at = (
+                        self._search_direction_pause_until
+                        + self._search_vertical_interval_current
+                    )
+                self.send_stop()
+                return
+            if self._search_pending_yaw_flip:
+                self._search_yaw_direction *= -1
+            if self._search_pending_vertical_flip:
+                self._search_vertical_direction *= -1
+            self._search_pending_yaw_flip = False
+            self._search_pending_vertical_flip = False
+            self._search_direction_pause_until = None
+
+        due_yaw = (
+            self._search_next_yaw_switch_at is not None
+            and now >= self._search_next_yaw_switch_at
+        )
+        due_vertical = (
+            self._search_next_vertical_switch_at is not None
+            and now >= self._search_next_vertical_switch_at
+        )
+        if self._search_direction_pause_current <= 0 and (due_yaw or due_vertical):
+            if due_yaw:
+                yaw_flips = 0
+                while now >= self._search_next_yaw_switch_at:
+                    self._search_next_yaw_switch_at += self._search_yaw_interval_current
+                    yaw_flips += 1
+                if yaw_flips % 2:
+                    self._search_yaw_direction *= -1
+            if due_vertical:
+                vertical_flips = 0
+                while now >= self._search_next_vertical_switch_at:
+                    self._search_next_vertical_switch_at += (
+                        self._search_vertical_interval_current
+                    )
+                    vertical_flips += 1
+                if vertical_flips % 2:
+                    self._search_vertical_direction *= -1
+            due_yaw = False
+            due_vertical = False
+        if due_yaw or due_vertical:
+            if due_yaw:
+                self._search_pending_yaw_flip = True
+                if self._search_direction_pause_current > 0:
+                    self._search_next_yaw_switch_at = (
+                        now
+                        + self._search_direction_pause_current
+                        + self._search_yaw_interval_current
+                    )
+                else:
+                    self._search_next_yaw_switch_at += self._search_yaw_interval_current
+            if due_vertical:
+                self._search_pending_vertical_flip = True
+                if self._search_direction_pause_current > 0:
+                    self._search_next_vertical_switch_at = (
+                        now
+                        + self._search_direction_pause_current
+                        + self._search_vertical_interval_current
+                    )
+                else:
+                    self._search_next_vertical_switch_at += (
+                        self._search_vertical_interval_current
+                    )
+            if self._search_direction_pause_current > 0:
+                self._search_direction_pause_until = (
+                    now + self._search_direction_pause_current
+                )
+                self.send_stop()
+                return
+            if self._search_pending_yaw_flip:
+                self._search_yaw_direction *= -1
+                self._search_pending_yaw_flip = False
+            if self._search_pending_vertical_flip:
+                self._search_vertical_direction *= -1
+                self._search_pending_vertical_flip = False
+
+        yaw = self._search_yaw_speed_current * self._search_yaw_direction
+        up_down = self._search_vertical_speed_current * self._search_vertical_direction
         absolute_height = self._absolute_height()
         if absolute_height is None:
             # 高度センサが読めないときは、安全のため上下だけ停止する。

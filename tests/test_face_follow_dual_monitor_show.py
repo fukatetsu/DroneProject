@@ -13,6 +13,7 @@ from src.runtime.scenario import Scenario
 from src.shows.base import show as show_base_module
 from src.shows.interaction.face_follow_dual_monitor_show import FaceFollowDualMonitorShow
 from src.shows.interaction import face_follow_dual_monitor_real_test_show as real_test_module
+from src.shows.interaction import face_follow_quad_monitor_real_test as quad_test_module
 
 
 class FakeMedia:
@@ -32,6 +33,9 @@ class FakeMedia:
     def show_camera(self, **kwargs):
         self.camera_call_times.append(time.monotonic())
         self.calls.append(("camera", kwargs))
+
+    def show_black(self, **kwargs):
+        self.calls.append(("black", kwargs))
 
     async def disable_camera(self):
         self.calls.append(("disable",))
@@ -88,6 +92,11 @@ def run_main_cli(scenario_path, monkeypatch):
         "_wait_for_render",
         no_wait,
     )
+    monkeypatch.setattr(
+        quad_test_module.FaceFollowQuadMonitorRealTestShow,
+        "_wait_for_render",
+        no_wait,
+    )
     monkeypatch.setattr(show_base_module, "MediaController", FakeMedia)
     monkeypatch.setattr(main_module, "UdpImuInput", FakeImuInput)
     monkeypatch.setattr(main_module, "KeyboardController", FakeKeyboardController)
@@ -115,6 +124,46 @@ def test_dual_monitor_face_follow_scenario_is_loadable():
     assert scenario.current_step.show_name == "FaceFollowDualMonitorShow"
     # The JSON selects the Show only.  Its monitor cues remain in the Show.
     assert not hasattr(scenario.current_step, "show_options")
+
+
+def test_quad_monitor_face_follow_scenario_is_loadable_and_registered():
+    scenario = Scenario.load_from_file(
+        "src/scenarios/face_follow_quad_monitor_real_test.json"
+    )
+
+    assert scenario.current_step.show_name == "FaceFollowQuadMonitorRealTestShow"
+
+
+def test_main_cli_runs_quad_monitor_real_test_show(tmp_path, monkeypatch):
+    scenario_path = tmp_path / "face_follow_quad_test.json"
+    scenario_path.write_text(
+        json.dumps(
+            {
+                "shows": [
+                    {
+                        "id": "FaceFollowQuadTest",
+                        "show": "FaceFollowQuadMonitorRealTestShow",
+                        "transition": {"type": "duration", "seconds": 0.5},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def fake_adjust_height(drone, **kwargs):
+        pass
+
+    monkeypatch.setattr(quad_test_module, "adjust_height", fake_adjust_height)
+    media_instances = run_main_cli(scenario_path, monkeypatch)
+
+    media = media_instances[0]
+    camera_calls = [call for call in media.calls if call[0] == "camera"]
+    assert [call[1]["display_id"] for call in camera_calls] == [
+        0, 1, 2, 3, 0, 1, 2, 3
+    ]
+    black_calls = [call for call in media.calls if call[0] == "black"]
+    assert [call[1]["display_id"] for call in black_calls] == [1, 2, 3]
 
 
 def test_main_cli_runs_face_follow_show_with_mock_and_scenario(tmp_path, monkeypatch):

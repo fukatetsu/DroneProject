@@ -428,6 +428,165 @@ def test_face_follow_releases_single_target_and_returns_to_search():
     assert drone.commands[-1] == (0, 0, 0, 20)
 
 
+def test_face_follow_pauses_then_searches_before_switching_target():
+    class RecordingDrone:
+        def __init__(self):
+            self.commands = []
+            self._state = DroneState(height_tof=100)
+
+        @property
+        def state(self):
+            return self._state
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(
+            detector=lambda frame: [
+                (0, 10, 10, 10, 1.0),
+                (30, 10, 10, 10, 1.0),
+            ]
+        ),
+        face_confirm_duration=0.0,
+        target_switch_interval=1.0,
+        target_switch_pause=3.0,
+        target_switch_search_duration=5.0,
+        search_yaw_speed=20,
+        search_vertical_speed=0,
+        rng=FirstChoice(),
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    assert controller.target_id == 1
+    controller.update(frame, captured_at=1.0, now=1.0)
+    assert controller.target_id is None
+    assert drone.commands[-1] == (0, 0, 0, 0)
+
+    controller.update(frame, captured_at=4.1, now=4.1)
+    assert drone.commands[-1] == (0, 0, 0, 20)
+    assert controller.target_id is None
+
+    controller.update(frame, captured_at=9.0, now=9.0)
+    assert controller.target_id == 2
+
+
+def test_face_follow_keeps_searching_after_target_loss():
+    class RecordingDrone:
+        def __init__(self):
+            self.commands = []
+            self._state = DroneState(height_tof=100)
+
+        @property
+        def state(self):
+            return self._state
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    detections = [[(0, 10, 10, 10, 1.0)], [], [], [], [(30, 10, 10, 10, 1.0)]]
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(detector=lambda frame: detections.pop(0)),
+        face_confirm_duration=0.0,
+        target_lost_grace=0.5,
+        target_lost_search_duration=5.0,
+        search_yaw_speed=40,
+        search_vertical_speed=30,
+        rng=FirstChoice(),
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    controller.update(frame, captured_at=0.6, now=0.6)
+    assert controller.target_id == 1
+    controller.update(frame, captured_at=1.2, now=1.2)
+    assert drone.commands[-1] == (0, 0, 30, 40)
+    controller.update(frame, captured_at=5.9, now=5.9)
+    assert controller.target_id is None
+    controller.update(frame, captured_at=6.3, now=6.3)
+    assert controller.target_id == 2
+
+
+def test_face_follow_samples_search_speed_range_once_per_search_cycle():
+    class RecordingDrone:
+        state = DroneState(height_tof=100)
+
+        def __init__(self):
+            self.commands = []
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    class MidpointRandom:
+        def choice(self, values):
+            return values[0]
+
+        def uniform(self, start, end):
+            return (start + end) / 2
+
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(detector=lambda frame: ()),
+        search_start_delay=0.0,
+        search_yaw_speed=20,
+        search_vertical_speed=10,
+        search_yaw_interval=2.0,
+        search_vertical_interval=3.0,
+        search_yaw_speed_range=(30, 50),
+        search_vertical_speed_range=(20, 40),
+        search_yaw_interval_range=(1.0, 3.0),
+        search_vertical_interval_range=(2.0, 4.0),
+        rng=MidpointRandom(),
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    assert drone.commands[-1] == (0, 0, 30, 40)
+    controller.update(frame, captured_at=1.9, now=1.9)
+    assert drone.commands[-1] == (0, 0, 30, 40)
+    controller.update(frame, captured_at=2.1, now=2.1)
+    assert drone.commands[-1] == (0, 0, 30, -40)
+
+
+def test_face_follow_stops_before_reversing_search_direction():
+    class RecordingDrone:
+        state = DroneState(height_tof=100)
+
+        def __init__(self):
+            self.commands = []
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    drone = RecordingDrone()
+    controller = FaceFollowFlightController(
+        drone,
+        analyzer=FaceTrackingAnalyzer(detector=lambda frame: ()),
+        search_start_delay=0.0,
+        search_yaw_speed=40,
+        search_vertical_speed=0,
+        search_yaw_interval=2.0,
+        search_vertical_interval=100.0,
+        search_direction_pause=3.0,
+    )
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+
+    controller.update(frame, captured_at=0.0, now=0.0)
+    assert drone.commands[-1] == (0, 0, 0, 40)
+    controller.update(frame, captured_at=2.1, now=2.1)
+    assert drone.commands[-1] == (0, 0, 0, 0)
+    controller.update(frame, captured_at=4.9, now=4.9)
+    assert drone.commands[-1] == (0, 0, 0, 0)
+    controller.update(frame, captured_at=5.2, now=5.2)
+    assert drone.commands[-1] == (0, 0, 0, -40)
+
+
 class FirstChoice:
     def choice(self, values):
         return values[0]

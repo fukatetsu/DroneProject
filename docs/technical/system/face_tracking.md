@@ -150,6 +150,7 @@ error_y = (face_center_y - frame_height * vertical_target_ratio) / (frame_height
                        ├─ 対象一時消失 ─> 対象喪失猶予中
                        │                    ├─ 対象復帰 ─> 追従中
                        │                    └─ 猶予超過 ─> 対象再選択 / 対象なし
+                       ├─ 切替周期到達 ─> 停止待ち ─> 5秒探索 ─> 別対象へ追従
                        └─ 映像入力異常 ─> RC停止・異常記録
 ```
 
@@ -157,8 +158,16 @@ error_y = (face_center_y - frame_height * vertical_target_ratio) / (frame_height
 |---|---|
 | 顔検出の短時間の失敗 | 直ちに対象を切り替えず、現在のトラックを保持 |
 | 対象喪失猶予超過 | 残る候補へ切り替える。候補がなければRC全軸0 |
+| 切替周期到達 | `target_switch_pause` の停止後、`target_switch_search_duration` の探索を行い、直前の対象を除外して候補を選ぶ。 |
 | フレーム取得不能・古いフレーム | 追従制御を止め、RC全軸0。復旧しない場合はShowを異常終了 |
 | Pause | 既存`ScenarioRunner`の停止処理を優先 |
+
+探索パラメータに範囲を指定した場合、探索開始時に速度と反転周期を範囲内から
+一度抽選し、その探索サイクル中は同じ値を使う。`target_switch_interval_range`、
+`target_switch_pause_range`、`target_switch_search_duration_range` は対象切替ごとに
+抽選する。毎フレーム抽選は行わず、機体の動きが不連続にならないようにする。
+方向反転の直前に `search_direction_pause_range` の停止時間を挿入し、停止後に
+旋回または上下の方向を反転する。複数軸の反転時は同じ停止区間を共有する。
 | Land / Emergency | 既存コールバックを優先し、Show側で競合する命令を発行しない |
 | Show終了・例外・キャンセル | `stop()`でRC全軸0にし、起動した映像リソースを確実に解放 |
 

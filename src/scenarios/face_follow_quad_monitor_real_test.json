@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "FaceFollowQuadMonitorRealTest",
+      "comment": "4画面を10秒間隔で点灯し、70秒で全画面を元映像へ切り替え、75秒で着陸する実機テスト",
+      "show": "FaceFollowQuadMonitorRealTestShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}
