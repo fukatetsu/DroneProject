@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "QuadMonitorFlightRender",
+      "comment": "4画面の映像台本と単独飛行台本を同時に実行するShow",
+      "show": "QuadMonitorFlightRenderShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}
