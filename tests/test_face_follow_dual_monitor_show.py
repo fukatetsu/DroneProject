@@ -288,10 +288,16 @@ def test_face_follow_render_modes_support_overlay_only_and_white_boxes():
 
     white_boxes = controller.render_frame(frame, "white_boxes")
     white_boxes_only = controller.render_frame(frame, "white_boxes_only")
+    white_boxes_and_overlay = controller.render_frame(
+        frame,
+        "white_boxes_and_overlay",
+    )
     overlay_only = controller.render_frame(frame, "overlay_only")
 
     assert np.all(white_boxes[25, 25] == (255, 255, 255))
     assert np.all(white_boxes[0, 0] == (64, 64, 64))
     assert np.all(white_boxes_only[25, 25] == (255, 255, 255))
     assert np.all(white_boxes_only[0, 0] == (0, 0, 0))
+    assert np.all(white_boxes_and_overlay[25, 25] == (255, 255, 255))
+    assert np.all(white_boxes_and_overlay[0, 0] == (0, 0, 0))
     assert np.all(overlay_only[0, 0] == (0, 0, 0))

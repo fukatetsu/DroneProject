@@ -176,7 +176,7 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         await self._wait_for_render(10.0)
         await self._show_camera_mode(2, "overlay_only")
         await self._wait_for_render(10.0)
-        await self._show_camera_mode(3, "white_boxes_only")
+        await self._show_camera_mode(3, "white_boxes_and_overlay")
 
         # 30〜40秒: 4台目が安定して表示されるまで待ち、40秒時点で全画面を確認。
         await self._wait_for_render(10.0)
@@ -207,6 +207,14 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         self.media.show_black(display_id=display_id)
 
     async def _show_camera_mode(self, display_id: int, mode: str) -> None:
+        """指定モニタへカメラ映像を表示する。
+
+        Args:
+            display_id: `MediaController`のモニタ番号。0から始まる。
+            mode: 表示モード。`original`は元映像、その他は顔認識レイヤーを
+                黒背景へ描画する。`white_boxes_and_overlay`は白い検出箱、
+                HUD、レーダースキャン、対象枠のパルスを組み合わせる。
+        """
         if mode != "original":
             FaceFollowFlightController.validate_render_mode(mode)
         self.media.configure_display(

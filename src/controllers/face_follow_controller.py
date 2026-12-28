@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import math
 import time
 from typing import Any, List, Optional, Tuple
 
@@ -28,6 +29,7 @@ class FaceFollowFlightController:
             "overlay_only",
             "white_boxes",
             "white_boxes_only",
+            "white_boxes_and_overlay",
         }
     )
 
@@ -719,7 +721,12 @@ class FaceFollowFlightController:
             raise RuntimeError("OpenCV is required for face tracking annotations")
 
         state = self._latest_tracking_state
-        if mode in {"overlay_only", "white_boxes_only"}:
+        overlay_modes = {
+            "overlay_only",
+            "white_boxes_only",
+            "white_boxes_and_overlay",
+        }
+        if mode in overlay_modes:
             rendered = frame.copy()
             rendered[...] = 0
         else:
@@ -728,7 +735,12 @@ class FaceFollowFlightController:
         if state is None:
             return rendered
 
-        if mode in {"white_boxes", "white_boxes_only"}:
+        white_box_modes = {
+            "white_boxes",
+            "white_boxes_only",
+            "white_boxes_and_overlay",
+        }
+        if mode in white_box_modes:
             for detection in state.detections:
                 cv2_impl.rectangle(
                     rendered,
@@ -737,6 +749,37 @@ class FaceFollowFlightController:
                     (255, 255, 255),
                     -1,
                 )
+            if mode == "white_boxes_and_overlay":
+                rendered = self.annotate_frame(rendered, cv2_module=cv2_impl)
+                height, width = rendered.shape[:2]
+                scan_y = int((time.monotonic() * 90) % max(1, height))
+                pulse = 2 + int((math.sin(time.monotonic() * 5) + 1) * 2)
+                cv2_impl.line(
+                    rendered,
+                    (0, scan_y),
+                    (width - 1, scan_y),
+                    (255, 255, 0),
+                    1,
+                )
+                cv2_impl.putText(
+                    rendered,
+                    "RADAR SCAN // TARGET LOCK",
+                    (10, max(20, height - 20)),
+                    cv2_impl.FONT_HERSHEY_SIMPLEX,
+                    0.5,
+                    (255, 255, 0),
+                    1,
+                )
+                if state.detections:
+                    for detection in state.detections:
+                        cv2_impl.rectangle(
+                            rendered,
+                            (detection.x, detection.y),
+                            (detection.x + detection.width, detection.y + detection.height),
+                            (255, 255, 255),
+                            pulse,
+                        )
+                return rendered
             return rendered
 
         # 元のカメラ画素を含めず、黒背景に既存の注釈レイヤーを描画する。
