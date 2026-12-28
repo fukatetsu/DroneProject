@@ -170,8 +170,6 @@ class FaceFollowQuadMonitorRealTestShow(Show):
 
         # 10秒ごとに1台ずつ点灯し、各モニタへ異なる表示モードを割り当てる。
         await self._wait_for_render(10.0)
-        for display_id in (1, 2, 3):
-            await self._show_camera_mode(display_id, "white_boxes_only")
         await self._show_camera_mode(1, "annotated")
         await self._wait_for_render(10.0)
         await self._show_camera_mode(2, "overlay_only")

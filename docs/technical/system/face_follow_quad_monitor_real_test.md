@@ -36,3 +36,17 @@ Mock確認:
 
 4台のモニタがOSから認識され、`screeninfo`でモニタ0〜3として列挙されることを
 事前に確認する。`--mock`でもカメラ映像を表示する場合はPCカメラが必要である。
+
+## 離着陸なしのSandbox
+
+表示モードだけを確認する場合は、`FaceFollowQuadMonitorSandboxShow`を使う。
+このShowは離陸・着陸を行わず、5秒ごとに元映像、注釈映像、オーバーレイ、
+`white_boxes_and_overlay`を各モニタへ表示し、最後に全モニタを元映像へ戻す。
+
+```powershell
+.\.venv\Scripts\python.exe -m src.main --mock --camera --scenario src/scenarios/face_follow_quad_monitor_sandbox.json
+```
+
+サンドボックスでは、表示先ごとに映像遅延も同時に確認できます。モニタ0から順に
+0秒、1秒、2秒、3秒の遅延を `MediaController` が管理します。顔認識用の表示プロセッサは
+遅延後のフレームに適用されるため、各モニタの時間差を比較できます。

@@ -14,6 +14,7 @@ from src.shows.base import show as show_base_module
 from src.shows.interaction.face_follow_dual_monitor_show import FaceFollowDualMonitorShow
 from src.shows.interaction import face_follow_dual_monitor_real_test_show as real_test_module
 from src.shows.interaction import face_follow_quad_monitor_real_test as quad_test_module
+from src.shows.interaction import face_follow_quad_monitor_sandbox_show as sandbox_test_module
 
 
 class FakeMedia:
@@ -132,6 +133,15 @@ def test_quad_monitor_face_follow_scenario_is_loadable_and_registered():
     )
 
     assert scenario.current_step.show_name == "FaceFollowQuadMonitorRealTestShow"
+
+
+def test_quad_monitor_sandbox_scenario_is_loadable_and_registered():
+    scenario = Scenario.load_from_file(
+        "src/scenarios/face_follow_quad_monitor_sandbox.json"
+    )
+
+    assert scenario.current_step.show_name == "FaceFollowQuadMonitorSandboxShow"
+    assert sandbox_test_module.FaceFollowQuadMonitorSandboxShow.use_media_output
 
 
 def test_main_cli_runs_quad_monitor_real_test_show(tmp_path, monkeypatch):

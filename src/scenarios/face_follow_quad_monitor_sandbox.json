@@ -1,0 +1,10 @@
+{
+  "shows": [
+    {
+      "id": "FaceFollowQuadMonitorSandbox",
+      "comment": "離着陸せず、4画面のカメラ映像と顔認識表示を順番に確認するSandbox",
+      "show": "FaceFollowQuadMonitorSandboxShow",
+      "transition": { "type": "auto" }
+    }
+  ]
+}

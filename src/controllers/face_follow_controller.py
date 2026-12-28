@@ -777,6 +777,13 @@ class FaceFollowFlightController:
                             (detection.x, detection.y),
                             (detection.x + detection.width, detection.y + detection.height),
                             (255, 255, 255),
+                            -1,
+                        )
+                        cv2_impl.rectangle(
+                            rendered,
+                            (detection.x, detection.y),
+                            (detection.x + detection.width, detection.y + detection.height),
+                            (255, 255, 255),
                             pulse,
                         )
                 return rendered

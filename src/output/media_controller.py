@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import inspect
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +47,8 @@ class DisplayOutput:
     video_frame: Any = None
     video_playing: bool = False
     camera_frame_processor: Optional[Callable[[Any], Any]] = None
+    camera_delay_seconds: float = 0.0
+    camera_frame_buffer: Any = field(default_factory=deque)
     on_video_finished: Optional[Callable[[], None]] = None
     window_created: bool = False
 
@@ -511,6 +514,7 @@ class MediaController:
             if self._camera_viewer is None:
                 return None
             frame = self._camera_viewer.get_frame()
+            frame = self._get_delayed_camera_frame(output, frame)
             if frame is None or output.camera_frame_processor is None:
                 processed_frame = frame
             else:
@@ -629,19 +633,45 @@ class MediaController:
         display_id: int = 0,
         fullscreen: bool = False,
         fit_mode: str = "contain",
+        camera_delay_seconds: float = 0.0,
     ) -> bool:
         if fit_mode not in {"contain", "cover"}:
             raise ValueError("fit_mode must be 'contain' or 'cover'")
+        if camera_delay_seconds < 0:
+            raise ValueError("camera_delay_seconds must be non-negative")
         output = self._get_or_create_output(display_id)
         if output is None:
             return False
         output.fullscreen = fullscreen
         output.fit_mode = fit_mode
+        if output.camera_delay_seconds != camera_delay_seconds:
+            output.camera_frame_buffer.clear()
+        output.camera_delay_seconds = camera_delay_seconds
         self._render_output = output
         self._ensure_window()
         self._render_output = None
         self._apply_monitor_window(output)
         return True
+
+    def _get_delayed_camera_frame(self, output: DisplayOutput, frame: Any):
+        """Return a frame after the per-display camera delay has elapsed."""
+        delay = output.camera_delay_seconds
+        if frame is None or delay <= 0:
+            if delay <= 0:
+                output.camera_frame_buffer.clear()
+            return frame
+
+        now = time.monotonic()
+        output.camera_frame_buffer.append((now, frame))
+        target_time = now - delay
+        delayed_frame = output.camera_frame_buffer[0][1]
+        while len(output.camera_frame_buffer) > 1:
+            captured_at, candidate = output.camera_frame_buffer[1]
+            if captured_at > target_time:
+                break
+            output.camera_frame_buffer.popleft()
+            delayed_frame = candidate
+        return delayed_frame
 
     def _ensure_window(self, output: Optional[DisplayOutput] = None):
         output = output or self._render_output or self._outputs.get(0)

@@ -187,6 +187,31 @@ def test_media_controller_keeps_independent_display_states(monkeypatch):
     asyncio.run(controller.shutdown())
 
 
+def test_media_controller_delays_camera_frames_per_display(monkeypatch):
+    controller = MediaController(FakeDrone())
+    output = DisplayOutput(
+        display_id=1,
+        monitor_index=1,
+        window_title="test",
+        camera_delay_seconds=1.0,
+    )
+    timestamps = iter([0.0, 0.5, 1.1, 1.6])
+    monkeypatch.setattr(
+        "src.output.media_controller.time.monotonic",
+        lambda: next(timestamps),
+    )
+
+    frame_a = np.full((1, 1, 3), 1, dtype=np.uint8)
+    frame_b = np.full((1, 1, 3), 2, dtype=np.uint8)
+    frame_c = np.full((1, 1, 3), 3, dtype=np.uint8)
+    frame_d = np.full((1, 1, 3), 4, dtype=np.uint8)
+
+    assert controller._get_delayed_camera_frame(output, frame_a) is frame_a
+    assert controller._get_delayed_camera_frame(output, frame_b) is frame_a
+    assert controller._get_delayed_camera_frame(output, frame_c) is frame_a
+    assert controller._get_delayed_camera_frame(output, frame_d) is frame_b
+
+
 def test_unavailable_display_is_disabled_without_affecting_connected_outputs(monkeypatch):
     monkeypatch.setattr(
         "src.output.media_controller.get_monitors",
