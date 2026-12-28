@@ -31,6 +31,9 @@ from .camera_viewer import CameraViewer
 from .image_transition import ImageTransition
 
 
+_FRAME_NOT_PROVIDED = object()
+
+
 @dataclass
 class DisplayOutput:
     """State owned by one physical display/window."""
@@ -609,9 +612,22 @@ class MediaController:
         """
         try:
             while True:
+                # 1周期につきカメラからの取得は1回だけにする。各モニタが
+                # 個別に取得すると、表示順や加工時間によってフレーム時刻が
+                # ずれ、後段のモニタが更新されていないように見えるため。
+                camera_frame = _FRAME_NOT_PROVIDED
+                if (
+                    self._camera_viewer is not None
+                    and any(
+                        output.display_mode == "Camera"
+                        for output in self._outputs.values()
+                    )
+                ):
+                    camera_frame = self._camera_viewer.get_frame()
+
                 for output in list(self._outputs.values()):
                     self._render_output = output
-                    frame = self._get_current_frame(output)
+                    frame = self._get_current_frame(output, camera_frame)
                     if frame is None:
                         frame = self._create_black_frame()
                     self._display_frame(frame)
@@ -626,11 +642,17 @@ class MediaController:
 
 
 
-    def _get_current_frame(self, output: Optional[DisplayOutput] = None):
+    def _get_current_frame(
+        self,
+        output: Optional[DisplayOutput] = None,
+        camera_frame: Any = _FRAME_NOT_PROVIDED,
+    ):
         """Execute _get_current_frame.
 
         Args:
             output: Value passed to _get_current_frame.
+            camera_frame: Current render-cycle camera frame. When omitted, the
+                method obtains a frame itself for backward compatibility.
 
         Returns:
             Result returned by _get_current_frame.
@@ -650,7 +672,10 @@ class MediaController:
         if output.display_mode == "Camera":
             if self._camera_viewer is None:
                 return None
-            frame = self._camera_viewer.get_frame()
+            if camera_frame is _FRAME_NOT_PROVIDED:
+                frame = self._camera_viewer.get_frame()
+            else:
+                frame = camera_frame
             frame = self._get_delayed_camera_frame(output, frame)
             if frame is None or output.camera_frame_processor is None:
                 processed_frame = frame

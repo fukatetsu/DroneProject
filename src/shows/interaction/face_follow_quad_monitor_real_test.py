@@ -10,6 +10,8 @@ from ...controllers.drone import DroneController
 from ...controllers.face_follow_controller import FaceFollowFlightController
 from ..base.show import Show
 from ..motions.height_control import adjust_height
+from ..motions.arc_move import arc_move
+
 
 
 class FaceFollowQuadMonitorRealTestShow(Show):
@@ -30,16 +32,16 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         enable_output: bool = True,
         duration: float = 75.0,  # 4画面表示開始から着陸までのShow時間（秒）
         poll_interval: float = 0.05,  # 顔認識・RC指令を更新する周期（秒）
-        target_switch_interval: float = 15.0,  # 対象切替の基準時間（秒）
+        target_switch_interval: float = 5.0,  # 対象切替の基準時間（秒）
         target_lost_grace: float = 0.5,  # 対象を見失った直後に待つ猶予（秒）
-        face_confirm_duration: float = 0.25,  # 顔を追従対象として確定する時間（秒）
+        face_confirm_duration: float = 0.1,  # 顔を追従対象として確定する時間（秒）
         search_start_delay: float = 1.5,  # 顔なしから探索を開始するまでの時間（秒）
         search_yaw_speed: int = 40,  # 探索時の旋回速度（RC値）
         search_vertical_speed: int = 30,  # 探索時の上下移動速度（RC値）
         search_yaw_interval: float = 1.0,  # 旋回方向を変える基本周期（秒）
         search_vertical_interval: float = 1.5,  # 上下方向を変える基本周期（秒）
         search_min_height: int = 60,  # 探索中に許可する最低高度（ToF cm）
-        search_max_height: int = 150,  # 探索中に許可する最高高度（ToF cm）
+        search_max_height: int = 120,  # 探索中に許可する最高高度（ToF cm）
         target_switch_pause: float = 3.0,  # 対象切替前に停止する基準時間（秒）
         target_switch_search_duration: float = 5.0,  # 切替後に探索する基準時間（秒）
         target_lost_search_duration: float = 5.0,  # 対象喪失後に最低探索する時間（秒）
@@ -50,8 +52,8 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         search_vertical_speed_range=(25, 40),  # 探索上下速度のランダム幅（RC値）
         search_yaw_interval_range=(3.5, 6.5),  # 旋回を続ける時間のランダム幅（秒）
         search_vertical_interval_range=(2.0, 4.0),  # 上下を続ける時間のランダム幅（秒）
-        search_direction_pause: float = 2.0,  # 探索方向切替前の停止基準時間（秒）
-        search_direction_pause_range=(1.5, 2.5),  # 探索方向切替前停止のランダム幅（秒）
+        search_direction_pause: float = 0.5,  # 探索方向切替前の停止基準時間（秒）
+        search_direction_pause_range=(0.2, 1),  # 探索方向切替前停止のランダム幅（秒）
         deadband: float = 0.02,
         min_control_speed: int = 8,
         gain: float = 50.0,
@@ -183,7 +185,7 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         # 離陸直後の最初の飛行命令は床面から60cmへのToF高度調整にする。
         await self.drone.takeoff()
         self._flight_started = True
-        await adjust_height(self.drone, target_height=60)
+        await adjust_height(self.drone, target_height=150)
 
         render_task = asyncio.create_task(self._run_render_script())
         flight_task = asyncio.create_task(self._run_flight_script())
@@ -236,23 +238,42 @@ class FaceFollowQuadMonitorRealTestShow(Show):
 
         # 0秒: モニタ0だけ元映像、モニタ1〜3は黒画面。
         await self._wait_for_render(10.0)
-        # 10秒: モニタ1を顔認識付き映像へ切り替える。
+        # 10秒: モニタを顔認識付き映像へ切り替える。
+        await self._show_camera_mode(1, "overlay_only")
+        await self._show_camera_mode(2, "white_boxes_only")
+        await self._show_camera_mode(3, "white_boxes_only")
+
+        await self._wait_for_render(10.0)
+        # 20秒: モニタ1をオーバーレイのみの表示へ切り替える。
+        await self._show_camera_mode(2, "white_boxes_and_overlay")
+        await self._wait_for_render(10.0)
+        # 30秒: 最終的な表示段階に変更
+        await self._show_camera_mode(3, "white_boxes_only")
         await self._show_camera_mode(1, "annotated")
-        await self._wait_for_render(10.0)
-        # 20秒: モニタ2をオーバーレイのみの表示へ切り替える。
-        await self._show_camera_mode(2, "overlay_only")
-        await self._wait_for_render(10.0)
-        # 30秒: モニタ3を白枠・HUD・レーダー表示へ切り替える。
-        await self._show_camera_mode(3, "white_boxes_and_overlay")
+
+
         # 30〜70秒: 4画面の表示を維持する。
         await self._wait_for_render(10.0)
         await self._wait_for_render(30.0)
 
-        # 70秒: 4画面すべてを元カメラ映像へ切り替える。
-        for display_id in range(4):
-            await self._show_camera_mode(display_id, "original")
+        # 70秒: 0を元カメラ映像へ残りを黒画面に切り替える。
+        await self._show_camera_mode(0, "original")
+        await self._show_camera_mode(1, "original")
+        await self._show_camera_mode(2, "original")
+        await self._show_camera_mode(3, "original")
+        await self._wait_for_render(2.0)
+
+
+        self._show_black_mode(2)
+        await self._wait_for_render(2.0)
+
+        self._show_black_mode(3)
+        await self._wait_for_render(1.0)
+        self._show_black_mode(1)
         # 70〜75秒: 元映像を表示してから終了する。
+        self._show_black_mode(0)
         await self._wait_for_render(5.0)
+
 
     async def _run_flight_script(self) -> None:
         """トラッキングと単独飛行を順番に実行する独立した飛行台本を実行する。
@@ -265,11 +286,44 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         """
         # 画面台本の時間軸に合わせたトラッキング区間。
         await self._run_tracking_segment(10.0)
-        await self._run_tracking_segment(10.0)
-        await self._run_tracking_segment(10.0)
-        await self._run_tracking_segment(10.0)
-        await self._run_tracking_segment(30.0)
-        await self._run_tracking_segment(5.0)
+        await asyncio.gather(
+            arc_move(self.drone, yaw=40, fb=0, duration=10, lr=0, ud=-20,
+                     target_height=60, does_send_zero=True),
+            self._observe_tracking_segment(10.0),
+        )
+        await self._run_tracking_segment(45.0)
+        await asyncio.gather(
+                    arc_move(
+                        self.drone,
+                        yaw=-70,
+                        fb=0,
+                        duration=3,
+                        lr=0,
+                        ud=-860,
+                        target_height=50,
+                        does_send_zero=True,
+                    ),
+                    self._observe_tracking_segment(3.0),
+                )
+        await asyncio.gather(
+            arc_move(self.drone, yaw=0, fb=0, duration=2, lr=0, ud=-20,
+                     target_height=50, does_send_zero=True),
+            self._observe_tracking_segment(2.0),
+        )
+        await asyncio.gather(
+            arc_move(
+                self.drone,
+                yaw=0,
+                fb=0,
+                duration=5,
+                lr=0,
+                ud=60,
+                target_height=130,
+                does_send_zero=True,
+            ),
+            self._observe_tracking_segment(5.0),
+        )
+
         await self.stop()
 
     async def _run_tracking_segment(self, seconds: float) -> None:
@@ -289,7 +343,33 @@ class FaceFollowQuadMonitorRealTestShow(Show):
             with contextlib.suppress(asyncio.CancelledError):
                 await tracking_task
 
-    async def _track_for_duration(self, seconds: float) -> None:
+    async def _observe_tracking_segment(self, seconds: float) -> None:
+        """顔認識結果だけを更新し、単独飛行中のRC制御は行わない。
+
+        Args:
+            seconds: 顔認識結果を更新し続ける秒数。
+
+        Returns:
+            None.
+        """
+        """顔認識結果だけを更新し、単独飛行中のRC制御は行わない。"""
+        await self._track_for_duration(seconds, send_control=False)
+
+    async def _track_for_duration(
+        self,
+        seconds: float,
+        send_control: bool = True,
+    ) -> None:
+        """指定時間、カメラフレームの顔認識状態を更新する。
+
+        Args:
+            seconds: 処理を継続する秒数。
+            send_control: 顔認識結果からRC制御を送るかどうか。単独飛行
+                アクションと並行する場合はFalseにする。
+
+        Returns:
+            None.
+        """
         """1つの飛行台本区間で顔認識と追従RC制御を更新する。
 
         Args:
@@ -306,9 +386,11 @@ class FaceFollowQuadMonitorRealTestShow(Show):
                     self.drone.get_video_frame(),
                     captured_at=self.drone.get_video_frame_captured_at(),
                     now=now,
+                    send_control=send_control,
                 )
             except VideoFrameUnavailable:
-                self._controller.send_stop()
+                if send_control:
+                    self._controller.send_stop()
             remaining = deadline - time.monotonic()
             if remaining > 0:
                 await asyncio.sleep(min(self._poll_interval, remaining))

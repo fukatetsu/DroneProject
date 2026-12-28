@@ -356,6 +356,37 @@ def test_face_follow_enters_search_flight_after_no_face_delay():
     assert drone.commands[-1] == (0, 0, 0, -20)
 
 
+def test_face_follow_returns_into_search_height_range_when_starting_outside():
+    class RecordingDrone:
+        def __init__(self, height):
+            self.commands = []
+            self._state = DroneState(height_tof=height)
+
+        @property
+        def state(self):
+            return self._state
+
+        def send_rc_control(self, left_right, forward_back, up_down, yaw):
+            self.commands.append((left_right, forward_back, up_down, yaw))
+
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+    for height, expected_vertical in ((40, 15), (180, -15)):
+        drone = RecordingDrone(height)
+        controller = FaceFollowFlightController(
+            drone,
+            analyzer=FaceTrackingAnalyzer(detector=lambda frame: ()),
+            search_start_delay=0.0,
+            search_yaw_speed=20,
+            search_vertical_speed=15,
+            search_min_height=80,
+            search_max_height=150,
+        )
+
+        controller.update(frame, captured_at=0.0, now=0.0)
+
+        assert drone.commands[-1][2] == expected_vertical
+
+
 def test_face_follow_requires_persistent_detection_before_leaving_search():
     class RecordingDrone:
         def __init__(self):

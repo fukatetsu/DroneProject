@@ -366,6 +366,7 @@ class FaceFollowFlightController:
         frame: Any,
         captured_at: Optional[float] = None,
         now: Optional[float] = None,
+        send_control: bool = True,
     ) -> FaceTrackingState:
         # Showと顔追従飛行を分離する再利用境界。
         # フレームは呼び出し側から受け取り、解析・対象選択・RC指令生成は
@@ -376,6 +377,9 @@ class FaceFollowFlightController:
             frame: Value passed to update.
             captured_at: Value passed to update.
             now: Value passed to update.
+            send_control: Whether to send the calculated RC command. Set to
+                False when another flight action owns the drone movement while
+                the latest face-tracking state still needs to be refreshed.
 
         Returns:
             Result returned by update.
@@ -412,7 +416,8 @@ class FaceFollowFlightController:
             self._search_started_at = None
         elif self._no_face_since is None:
             self._no_face_since = current_time
-        self._send_current_command(detection, state, current_time)
+        if send_control:
+            self._send_current_command(detection, state, current_time)
         return state
 
     def _update_face_confirmation(
@@ -755,6 +760,10 @@ class FaceFollowFlightController:
         if absolute_height is None:
             # 高度センサが読めないときは、安全のため上下だけ停止する。
             up_down = 0
+        elif absolute_height < self.search_min_height:
+            up_down = abs(self._search_vertical_speed_current)
+        elif absolute_height > self.search_max_height:
+            up_down = -abs(self._search_vertical_speed_current)
         elif absolute_height <= self.search_min_height and up_down < 0:
             up_down = 0
         elif absolute_height >= self.search_max_height and up_down > 0:
@@ -878,6 +887,9 @@ class FaceFollowFlightController:
         if cv2_impl is None:
             raise RuntimeError("OpenCV is required for face tracking annotations")
 
+        if mode == "white_boxes_only":
+            return self._render_white_boxes_only(frame, cv2_impl)
+
         state = self._latest_tracking_state
         overlay_modes = {
             "overlay_only",
@@ -949,6 +961,39 @@ class FaceFollowFlightController:
 
         # 元のカメラ画素を含めず、黒背景に既存の注釈レイヤーを描画する。
         return self.annotate_frame(rendered, cv2_module=cv2_impl)
+
+    def _render_white_boxes_only(self, frame: Any, cv2_module) -> Any:
+        """最新の顔認識結果から白枠だけを毎フレーム再描画する。
+
+        Args:
+            frame: 入力カメラフレーム。
+            cv2_module: OpenCV互換モジュール。
+
+        Returns:
+            黒背景に最新の顔検出枠だけを描画したフレーム。
+        """
+        rendered = frame.copy()
+        rendered[...] = 0
+        state = self._latest_tracking_state
+        if state is None:
+            return rendered
+
+        height, width = rendered.shape[:2]
+        for detection in state.detections:
+            x1 = max(0, min(width - 1, detection.x))
+            y1 = max(0, min(height - 1, detection.y))
+            x2 = max(0, min(width - 1, detection.x + detection.width))
+            y2 = max(0, min(height - 1, detection.y + detection.height))
+            if x2 < x1 or y2 < y1:
+                continue
+            cv2_module.rectangle(
+                rendered,
+                (x1, y1),
+                (x2, y2),
+                (255, 255, 255),
+                -1,
+            )
+        return rendered
 
     def annotate_frame(self, frame: Any, cv2_module=None) -> Any:
         """Execute annotate_frame.
