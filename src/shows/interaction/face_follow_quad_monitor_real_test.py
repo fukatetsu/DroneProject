@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
-from typing import Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from ...analyzers.face_tracking_analyzer import FaceTrackingAnalyzer, VideoFrameUnavailable
 from ...controllers.drone import DroneController
@@ -184,10 +185,16 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         self._flight_started = True
         await adjust_height(self.drone, target_height=60)
 
+        render_task = asyncio.create_task(self._run_render_script())
+        flight_task = asyncio.create_task(self._run_flight_script())
         try:
             # 画面台本の待機区間内で飛行制御も更新する。
-            await self._run_show_script()
+            await asyncio.gather(render_task, flight_task)
         finally:
+            for task in (render_task, flight_task):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(render_task, flight_task, return_exceptions=True)
             self._controller.send_stop()
 
     async def stop(self) -> None:
@@ -217,53 +224,80 @@ class FaceFollowQuadMonitorRealTestShow(Show):
         """キーボード操作による上下移動または旋回の手動制御を設定する。"""
         self._controller.set_manual_control(up_down=up_down, yaw=yaw)
 
-    async def _run_show_script(self) -> None:
-        """4画面の表示モードを時系列で切り替える。
-
-        表示モードは `original`、`annotated`、`overlay_only`、`white_boxes`、
-        `white_boxes_only`、`white_boxes_and_overlay` を使い分ける。
+    async def _run_render_script(self) -> None:
+        """映像切り替えだけを管理する独立した時系列台本を実行する。
 
         Returns:
-            None。
+            None.
         """
-        """4画面を段階的に有効化し、70秒で全画面を元映像へ戻す。"""
-        # 0秒: 1台目だけドローン映像、残り3台は黒画面。
         await self._show_camera_mode(0, "original")
         for display_id in (1, 2, 3):
             self._show_black_mode(display_id)
 
-        # 10秒ごとに1台ずつ点灯し、各モニタへ異なる表示モードを割り当てる。
+        # 0秒: モニタ0だけ元映像、モニタ1〜3は黒画面。
         await self._wait_for_render(10.0)
+        # 10秒: モニタ1を顔認識付き映像へ切り替える。
         await self._show_camera_mode(1, "annotated")
         await self._wait_for_render(10.0)
+        # 20秒: モニタ2をオーバーレイのみの表示へ切り替える。
         await self._show_camera_mode(2, "overlay_only")
         await self._wait_for_render(10.0)
+        # 30秒: モニタ3を白枠・HUD・レーダー表示へ切り替える。
         await self._show_camera_mode(3, "white_boxes_and_overlay")
-
-        # 30〜40秒: 4台目が安定して表示されるまで待ち、40秒時点で全画面を確認。
+        # 30〜70秒: 4画面の表示を維持する。
         await self._wait_for_render(10.0)
-        # 40〜70秒: 4種類の表示モードを維持する。
         await self._wait_for_render(30.0)
 
-        # 70秒: 4台すべてをドローンの元カメラ映像へ切り替える。
+        # 70秒: 4画面すべてを元カメラ映像へ切り替える。
         for display_id in range(4):
             await self._show_camera_mode(display_id, "original")
-
-        # 75秒: Show自身がstop()して着陸する。
+        # 70〜75秒: 元映像を表示してから終了する。
         await self._wait_for_render(5.0)
-        # 表示台本の時刻を基準に着陸する。Scenario側のタイマーずれに依存しない。
-        await self.stop()
 
-    async def _wait_for_render(self, seconds: float) -> None:
-        """表示台本を指定時間だけ一時停止する。
+    async def _run_flight_script(self) -> None:
+        """トラッキングと単独飛行を順番に実行する独立した飛行台本を実行する。
 
-        Args:
-            seconds: 待機時間（秒）。
+        画面台本を変更せず、この関数内でトラッキング区間と
+        `_run_flight_action()`による飛行パターンを組み合わせられる。
 
         Returns:
-            None。
+            None.
         """
-        """表示台本の次の切り替えまで指定秒数だけ待機する。"""
+        # 画面台本の時間軸に合わせたトラッキング区間。
+        await self._run_tracking_segment(10.0)
+        await self._run_tracking_segment(10.0)
+        await self._run_tracking_segment(10.0)
+        await self._run_tracking_segment(10.0)
+        await self._run_tracking_segment(30.0)
+        await self._run_tracking_segment(5.0)
+        await self.stop()
+
+    async def _run_tracking_segment(self, seconds: float) -> None:
+        """指定時間だけ1つのトラッキング区間を実行する。
+
+        Args:
+            seconds: トラッキングを行う時間（秒）。
+
+        Returns:
+            None.
+        """
+        tracking_task = asyncio.create_task(self._track_for_duration(seconds))
+        try:
+            await self._wait_for_render(seconds)
+        finally:
+            tracking_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await tracking_task
+
+    async def _track_for_duration(self, seconds: float) -> None:
+        """1つの飛行台本区間で顔認識と追従RC制御を更新する。
+
+        Args:
+            seconds: 顔認識・追従制御を続ける時間（秒）。
+
+        Returns:
+            None.
+        """
         deadline = time.monotonic() + seconds
         while self._running and time.monotonic() < deadline:
             now = time.monotonic()
@@ -278,6 +312,40 @@ class FaceFollowQuadMonitorRealTestShow(Show):
             remaining = deadline - time.monotonic()
             if remaining > 0:
                 await asyncio.sleep(min(self._poll_interval, remaining))
+
+    async def _wait_for_render(self, seconds: float) -> None:
+        """映像台本の次の切り替えまで画面側だけを待機する。
+
+        Args:
+            seconds: 次の映像切り替えまでの待機時間（秒）。
+
+        Returns:
+            None.
+        """
+        await asyncio.sleep(seconds)
+
+    async def _run_flight_action(
+        self,
+        action: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """台本の一部として、追従以外の飛行アクションを1回実行する。
+
+        Args:
+            action: `DroneController`の非同期飛行メソッド。例として
+                `move_forward`、`rotate_clockwise`、`go_xyz_speed`などを渡す。
+            *args: 飛行メソッドへ渡す位置引数。
+            **kwargs: 飛行メソッドへ渡すキーワード引数。
+
+        Returns:
+            指定した飛行メソッドの戻り値。
+        """
+        self._controller.send_stop()
+        try:
+            return await action(*args, **kwargs)
+        finally:
+            self._controller.send_stop()
 
     def _frame_processor(self, mode: str):
         """指定モードのフレーム処理関数を生成する。

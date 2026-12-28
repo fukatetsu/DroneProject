@@ -46,6 +46,8 @@
 
 ## Python Show documentation
 
+- 関数を更新、改名、または処理変更した場合は、docstringの引数・戻り値・例外・処理説明が現在の実装と一致するか必ず確認する。
+
 - Showから呼び出される各関数には、処理内容と引数の意味が分かるdocstringを付ける。
 - `start()`、`run()`、`stop()`だけでなく、Show内部の表示台本、制御、待機、補助関数にもdocstringを付ける。
 - docstringはVS CodeのPylanceホバー表示で確認できる内容にし、実装変更時は内容も更新する。

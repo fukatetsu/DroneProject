@@ -50,3 +50,12 @@ Mock確認:
 サンドボックスでは、表示先ごとに映像遅延も同時に確認できます。モニタ0から順に
 0秒、1秒、2秒、3秒の遅延を `MediaController` が管理します。顔認識用の表示プロセッサは
 遅延後のフレームに適用されるため、各モニタの時間差を比較できます。
+## Flight and display timelines
+
+`FaceFollowQuadMonitorRealTestShow` runs two independent timelines:
+
+- `_run_render_script()`: display mode changes and display timing only.
+- `_run_flight_script()`: tracking segments and standalone flight actions.
+
+The flight timeline can combine segments such as
+`_run_tracking_segment(10.0)` and `_run_flight_action(...)` in sequence.
